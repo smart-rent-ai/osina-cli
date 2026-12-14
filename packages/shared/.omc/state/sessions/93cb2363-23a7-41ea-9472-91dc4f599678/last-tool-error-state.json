@@ -1,0 +1,7 @@
+{
+  "tool_name": "Bash",
+  "tool_input_preview": "{\"command\":\"pkill -f \\\"tsx watch src/index.ts\\\"; sleep 2; ss -ltnp 2>/dev/null | grep 8787 || echo \\\"port 8787 free\\\"\",\"description\":\"Kill background server and verify port free\"}",
+  "error": "Exit code 144",
+  "timestamp": "2026-07-13T13:29:07.530Z",
+  "retry_count": 1
+}

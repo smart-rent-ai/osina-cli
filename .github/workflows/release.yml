@@ -1,0 +1,41 @@
+name: Release
+
+# A tag v<version> is pushed together with the commit that first carries that
+# version. The release holds the one-file program built here in the open, with
+# its checksum. The file app.osina.ai serves has the same build fingerprint;
+# ./verify.sh compares the served bytes exactly.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm build
+      - name: Check the tag matches the version
+        run: |
+          v="$(node -p 'require("./packages/cli/package.json").version')"
+          [ "v$v" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME, package version $v"; exit 1; }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd packages/cli/dist/bundle
+          sha256sum osina.mjs > SHA256SUMS
+          build="$(node -p 'require("./meta.json").build')"
+          gh release create "$GITHUB_REF_NAME" osina.mjs meta.json SHA256SUMS \
+            --title "osina ${GITHUB_REF_NAME#v}" \
+            --notes "osina ${GITHUB_REF_NAME#v}, build $build. Built from this tag by GitHub Actions. Install: \`curl -fsSL https://app.osina.ai/cli/install.sh | sh\`. Check the served file: \`./verify.sh\`."

@@ -1,0 +1,29 @@
+{
+  "name": "@self/cli",
+  "version": "0.13.0",
+  "private": true,
+  "type": "module",
+  "description": "osina: a person's own agent in Osina from the terminal (ALL-73); one-file build: dist/bundle/osina.mjs",
+  "bin": {
+    "osina": "./dist/main.js"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json && chmod +x dist/main.js && node scripts/bundle.mjs",
+    "test": "vitest run",
+    "bundle": "node scripts/bundle.mjs",
+    "docs": "node scripts/docs.mjs"
+  },
+  "dependencies": {
+    "@self/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.13.0",
+    "esbuild": "0.27.7",
+    "typescript": "^5.7.0",
+    "vitest": "^2.1.0"
+  }
+}

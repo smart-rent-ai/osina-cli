@@ -1,0 +1,15 @@
+{
+  "name": "osina-cli",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "packageManager": "pnpm@11.3.0",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "pnpm --filter @self/shared build && pnpm --filter @self/cli build",
+    "typecheck": "pnpm --filter @self/shared typecheck && pnpm --filter @self/cli typecheck",
+    "test": "pnpm build && pnpm -r test"
+  }
+}
