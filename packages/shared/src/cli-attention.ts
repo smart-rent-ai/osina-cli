@@ -372,6 +372,12 @@ export interface CliGate4Coverage {
   readonly total: number
   /** Непокрытые критерии без решения человека (рычаг покрытия выключен — 0). */
   readonly undecided: number
+  /**
+   * Непокрытые по причине «результаты не распознаны» (живой прогон 15.12):
+   * тесты прошли, но команда тестов проекта не показала их поимённо. Нет поля
+   * (старый сервер) — 0.
+   */
+  readonly unrecognized?: number
 }
 
 /**
@@ -1286,9 +1292,17 @@ const cardOutcome =(card: CliAttentionCard, f: CliAttentionFacts): Outcome => {
           const noVerdict = p.noVerdict === true
           const cov = f.gate4Coverage ?? null
           const partial = cov !== null && cov.total > 0 && cov.covered < cov.total
+          // Большая часть непокрытого — «не распознано»: тесты прошли, но вывод
+          // команды тестов не поимённый — голое «0 of 7» читалось бы как «тестов нет».
+          const unrecognized = partial && (cov.unrecognized ?? 0) * 2 > cov.total - cov.covered
           const notes = [
             ...(noVerdict ? ["AQA gave no verdict on the criteria, so there is nothing to accept yet: run AQA again"] : []),
-            ...(partial ? [`autotest coverage: ${cov.covered} of ${cov.total} criteria`] : []),
+            ...(partial && !unrecognized ? [`autotest coverage: ${cov.covered} of ${cov.total} criteria`] : []),
+            ...(unrecognized
+              ? [
+                  `autotest coverage not confirmed (${cov.covered} of ${cov.total} criteria): the tests ran green, but the project's test command does not show which tests passed, so no tests PR is opened — check the criteria yourself`,
+                ]
+              : []),
             ...(partial && cov.undecided > 0 ? ["uncovered criteria can be left as is or promised “I will do…” in the browser"] : []),
             ...(f.testsPrRedBeforeCode === true
               ? ["the tests PR checks are red because the task's code is not merged yet — expected: after acceptance merges the code, they run again on their own"]

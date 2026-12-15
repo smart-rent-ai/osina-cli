@@ -2,12 +2,12 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.1. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.2. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
 
-- Regular commands: 135. Experimental (`osina x <group> <command>`): 161.
+- Regular commands: 136. Experimental (`osina x <group> <command>`): 160.
 - Key actions in the action table: 281; with a strict (pinned) response shape: 56.
 - A task is an argument: the full id or its first 8 characters. A project is `--project`, `OSINA_PROJECT` or the folder link (`osina link`).
 - Gate decisions: `approve` accepts, `return` sends back with comments. “View / change” is `view` / `set`.
@@ -2613,6 +2613,31 @@ osina project launch repair --code --dry-run
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
 | `--code` | Hand the code fix to the Developer right away (the “Fix the code” button) |
 
+### `osina project refresh`
+
+Load the project code from GitHub again (in the background). Key: [work].
+
+```text
+osina project refresh [<project>] [flags]
+```
+
+Key level: work. Human decision: no (starts work; the result still goes through the gates).  
+The same as the web button “Load the code from GitHub”: the server updates the project copy from GitHub in the background, the command does not wait. Progress and outcome are notes in the conversation feed (osina task log <task>).  
+Needed when the project was created before GitHub access was connected and its copy still has only placeholder files. After osina project github set this usually starts on its own.  
+The copy is not rebuilt if it or a task workplace holds unsaved work: the feed says which task.  
+No onboarding conversation and no --run: exit code 3 onboarding-run-missing.  
+The response is not pinned.  
+
+```sh
+osina project refresh super-cats-site
+osina project refresh --project super-cats-site --json
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--run <run>` | The conversation whose feed gets the progress notes (by default the onboarding conversation) |
+
 ### `osina project launch confirm`
 
 “The project works”: confirm the launch (a human decision). Key: [human decision · decisions].
@@ -3245,7 +3270,7 @@ osina admin audit --json --before 1200
 
 ## Error codes
 
-All `error.code` values (464) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
+All `error.code` values (466) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
 
 | `error.code` | Exit code | Stable | Meaning | What to do |
 |---|---|---|---|---|
@@ -3402,6 +3427,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `claude-key-rejected` | 2 | may change | the Claude subscription key was not accepted | Check the key and set it again |
 | `cli-chain-misordered` | 1 | may change | the server is built wrong: a key route ran before the permission check | Do not repeat: this is a server build bug; tell the person and attach the --json output |
 | `cli-contract-drift` | 1 | may change | the server's response to a write (for a read, only in the server's strict mode) did not match the pinned shape | Tell the person and attach the --json output; versions: osina version |
+| `code-loading` | 3 | may change | the project code is not loaded from GitHub yet; loading has started | Wait a minute, then repeat: osina project launch check --project <project> |
 | `command-required` | 2 | may change | no launch command given | Add --command "…" |
 | `comment-required` | 2 | may change | comments are required | Add the comments as the second argument or with --note |
 | `config-dir-insecure` | 13 | may change | the config folder is accessible to others | Close the config folder to others (chmod 700 <folder>) and tell the person |
@@ -3549,6 +3575,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `not-in-table` | 12 | may change | this action is not available with a key | This is done in the browser: call the person |
 | `nothing-to-update` | 2 | may change | nothing to change | Set at least one field |
 | `onboarding-disabled` | 3 | may change | the onboarding conversation is turned off on the server | Fill in the passport yourself: osina project launch set --command "<command>" |
+| `onboarding-run-missing` | 3 | may change | the project has no onboarding conversation, and the code is loaded again from it | Start the conversation: osina task create --project <project> --onboarding |
 | `one-way` | 2 | may change | it can be set only one way | Keep one way |
 | `open-prs` | 3 | may change | the project has open PRs; the person must confirm | This is done in the browser: call the person |
 | `order-mismatch` | 15 | may change | the repository order is outdated | Read again: osina project repo list |

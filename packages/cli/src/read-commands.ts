@@ -947,7 +947,7 @@ const QUICK_ACTION_WORD: Readonly<Record<OnboardingQuickAction["kind"], string>>
   create_task: "creates a task, in the browser",
   open_passport: "opens the passport, in the browser",
   confirm_passport: "confirms the passport, in the browser",
-  refresh_workspace: "reloads the code, in the browser",
+  refresh_workspace: "reloads the code from GitHub; here: osina project refresh <project>",
 }
 
 /**

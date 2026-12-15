@@ -906,3 +906,42 @@ describe("живой проход r18: разговор онбординга и�
     expect(r.err).toContain("passport is a draft")
   })
 })
+
+describe("живой проход 15.12: код из GitHub заново — обычной командой", () => {
+  const RUN = "e41d0000-0000-4000-8000-0000000000cc"
+
+  it("project refresh: POST без разговора (сервер берёт онбординг), --run — в теле; текст честно про фон и что дальше", async () => {
+    serve({ level: "work", handlers: { "project.refresh": (_r, res) => json(res, 200, { ok: true, runId: RUN }) } })
+    const r = await osina(["project", "refresh", PID], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(writes().map(nameOf)).toEqual(["project.refresh"])
+    expect(JSON.parse(writes()[0]!.body)).toEqual({})
+    expect(r.out).toContain("in the background")
+    expect(r.out).toContain(`osina project launch check --project ${PID}`)
+
+    server.requests.length = 0
+    const j = await osina(["project", "refresh", "--run", RUN, "--json"], io())
+    expect(j.code).toBe(EXIT.ok)
+    expect(JSON.parse(writes()[0]!.body)).toEqual({ runId: RUN })
+    expect(onlyJson(j.out)).toMatchObject({ ok: true, data: { ok: true, runId: RUN, started: true } })
+  })
+
+  it("project refresh без разговора об онбординге — код 3 onboarding-run-missing с подсказкой", async () => {
+    serve({ level: "work", handlers: { "project.refresh": (_r, res) => json(res, 400, { code: "onboarding_run_missing", message: "The project has no onboarding conversation" }) } })
+    const r = await osina(["project", "refresh", "--json"], io())
+    expect(r.code).toBe(EXIT.refused)
+    expect(r.out + r.err).toContain("onboarding-run-missing")
+    expect(r.out + r.err).toContain("--onboarding")
+  })
+
+  it("github set --token: сервер начал загрузку кода — строка «загружается»; не начал — подсказка osina project refresh", async () => {
+    const f = await file("gh-refresh", `${GH_TOKEN}\n`)
+    serve({ level: "settings+decisions", handlers: { "project.github.token-set": (_r, res) => json(res, 200, { set: true, tokenKind: "classic", verified: true, codeLoading: true }) } })
+    const loading = await osina(["project", "github", "set", "--token", "--from-file", f], io())
+    expect(loading.code).toBe(EXIT.ok)
+    expect(loading.out).toContain("loading from GitHub in the background")
+    serve({ level: "settings+decisions", handlers: { "project.github.token-set": (_r, res) => json(res, 200, { set: true, tokenKind: "classic", verified: true, codeLoading: false }) } })
+    const idle = await osina(["project", "github", "set", "--token", "--from-file", f], io())
+    expect(idle.out).toContain(`osina project refresh ${PID}`)
+  })
+})

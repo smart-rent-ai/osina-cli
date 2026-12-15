@@ -319,11 +319,18 @@ ${CONCEPTS_TEXT}
    osina project create "<name>" --onboarding  work: the project and the conversation
    osina task create --project <project> --onboarding  work: the conversation for an existing project
    osina task wait <task>  read: until the conversation needs the person
+   osina project refresh <project>  work: load the code from GitHub again
    osina project launch set <project> --command "<command>" --dry-run  work: the launch command (a passport draft)
    osina project passport confirm <project> --expect <state-token>  decisions, human decision: “All correct”
    osina project launch check <project>  work: the system starts the project
    osina project acceptance set <project> --interface screen --dry-run  settings: the check rules, changes who decides
    osina project launch confirm <project> --expect <state-token>  decisions, human decision: “The project works”
+   After “The project works” the system sets the primary repository's tests
+   command from package.json scripts.test (npm, pnpm or yarn by the lockfile)
+   if none is set. Without a tests command the first task stops at AQA
+   (aqa_no_test_command): check it, and set it when it is empty or wrong.
+   osina project repo list --project <project> --json  read: testCommand of each repository
+   osina project repo test-command --command "<command>" --project <project> --dry-run  settings: the tests command
    osina task create --project <project> --title "<title>" --brief "<what to do>"  work
    The state token is the expect field of osina project view <project>; read
    it again before each decision. Without the check rules, launch confirm and

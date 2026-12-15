@@ -1,6 +1,6 @@
 {
   "name": "@self/cli",
-  "version": "0.14.1",
+  "version": "0.14.2",
   "private": true,
   "type": "module",
   "description": "osina: a person's own agent in Osina from the terminal (ALL-73); one-file build: dist/bundle/osina.mjs",

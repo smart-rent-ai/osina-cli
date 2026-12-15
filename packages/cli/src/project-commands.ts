@@ -1373,6 +1373,39 @@ const launchCheck: Command = {
   },
 }
 
+const projectRefresh: Command = {
+  words: ["project", "refresh"],
+  summary: "Load the project code from GitHub again (in the background)",
+  flags: [PROJECT_FLAG, { name: "run", type: "string", value: "<run>", help: "The conversation whose feed gets the progress notes (by default the onboarding conversation)" }],
+  maxPositionals: 0,
+  action: "project.refresh",
+  details: () =>
+    [
+      levelLines("project.refresh"),
+      "The same as the web button “Load the code from GitHub”: the server updates the project copy from GitHub in the background, the command does not wait. Progress and outcome are notes in the conversation feed (osina task log <task>).",
+      "Needed when the project was created before GitHub access was connected and its copy still has only placeholder files. After osina project github set this usually starts on its own.",
+      "The copy is not rebuilt if it or a task workplace holds unsaved work: the feed says which task.",
+      "No onboarding conversation and no --run: exit code 3 onboarding-run-missing.",
+      "Request: POST project.refresh {runId?}. The response is not pinned.",
+    ].join("\n"),
+  examples: ["osina project refresh super-cats-site", "osina project refresh --project super-cats-site --json"],
+  run: async (ctx) => {
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    early(sess, "project.refresh")
+    const runId = flagString(ctx.values, "run")
+    const res = obj((await call(sess, "project.refresh", { project: id }, { body: runId === undefined ? {} : { runId } })).body)
+    if (ctx.out.json) return jsonBody(ctx, { ...res, started: true })
+    ctx.out.data(
+      [
+        "Loading the code from GitHub started in the background; it takes a minute or two. Progress is in the conversation feed.",
+        `Then check the launch: osina project launch check --project ${id}`,
+      ].join("\n"),
+    )
+    return EXIT.ok
+  },
+}
+
 const launchConfirm: Command = {
   words: ["project", "launch", "confirm"],
   summary: "“The project works”: confirm the launch (a human decision)",
@@ -1918,6 +1951,12 @@ const githubView: Command = {
   },
 }
 
+/** Строка после подключения GitHub: код загружается сам или командой (живой проход 15.12). */
+const codeLine = (res: Rec, id: string): string =>
+  res.codeLoading === true
+    ? `The project code is loading from GitHub in the background; then check the launch: osina project launch check --project ${id}`
+    : `If the project copy has no code yet: osina project refresh ${id}`
+
 const connectGithub: Command = {
   words: ["project", "github", "set"],
   summary: "Connect GitHub: a key (token), an SSH key or the GitHub app",
@@ -1963,7 +2002,7 @@ const connectGithub: Command = {
       const token = await readSecret(ctx, "project github set --token", { what: "GitHub key" })
       const res = obj((await call(sess, "project.github.token-set", { project: id }, { body: { token } })).body)
       if (ctx.out.json) return jsonBody(ctx, res)
-      ctx.out.data(`The project GitHub key is set${str(res.tokenKind) === "" ? "" : ` (${str(res.tokenKind)})`}${res.verified === false ? "; the access could not be checked, GitHub did not answer" : ""}. The value is not shown.`)
+      ctx.out.data([`The project GitHub key is set${str(res.tokenKind) === "" ? "" : ` (${str(res.tokenKind)})`}${res.verified === false ? "; the access could not be checked, GitHub did not answer" : ""}. The value is not shown.`, codeLine(res, id)].join("\n"))
       return EXIT.ok
     }
     if (way === "ssh-key") {
@@ -1971,7 +2010,7 @@ const connectGithub: Command = {
       const privateKey = await readSecret(ctx, "project github set --ssh-key", { what: "Private SSH key", keepInner: true })
       const res = obj((await call(sess, "project.github.ssh-set", { project: id }, { body: { privateKey: `${privateKey}\n` } })).body)
       if (ctx.out.json) return jsonBody(ctx, res)
-      ctx.out.data(`The project GitHub SSH key is set (${str(res.fingerprint)}). The private part is not shown.`)
+      ctx.out.data([`The project GitHub SSH key is set (${str(res.fingerprint)}). The private part is not shown.`, codeLine(res, id)].join("\n"))
       return EXIT.ok
     }
     if (way === "generate-ssh-key") {
@@ -2006,7 +2045,7 @@ const connectGithub: Command = {
       ctx.out.jsonOk({ connected: true, way: "app", status: done }, true)
       return EXIT.ok
     }
-    ctx.out.data(`GitHub app connected${str(done.account) === "" ? "" : ` (${str(done.account)})`}.`)
+    ctx.out.data([`GitHub app connected${str(done.account) === "" ? "" : ` (${str(done.account)})`}.`, codeLine({}, id)].join("\n"))
     return EXIT.ok
   },
 }
@@ -2664,6 +2703,7 @@ export const PROJECT_COMMANDS: readonly Command[] = [
   launchSet,
   launchCheck,
   launchRepair,
+  projectRefresh,
   launchConfirm,
   acceptanceView,
   acceptanceSet,

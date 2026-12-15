@@ -1047,6 +1047,21 @@ describe("живой проход r20: Гейт 4, покрытие и PR тес
     expect(decided.summary).toBe("Gate 4: compare the result with the contract and accept the task; autotest coverage: 1 of 3 criteria")
   })
 
+  it("живой прогон 15.12: непокрытое в основном «не распознано» — строка говорит, что тесты прошли, а вывод не поимённый", () => {
+    const a = gate4({ gate4Coverage: { covered: 0, total: 7, undecided: 7, unrecognized: 7 } })
+    expect(a.summary).toBe(
+      "Gate 4: compare the result with the contract and accept the task; autotest coverage not confirmed (0 of 7 criteria): the tests ran green, but the project's test command does not show which tests passed, so no tests PR is opened — check the criteria yourself; uncovered criteria can be left as is or promised “I will do…” in the browser",
+    )
+    // Меньшинство «не распознано» — прежняя строка «N of M».
+    expect(gate4({ gate4Coverage: { covered: 1, total: 5, undecided: 0, unrecognized: 2 } }).summary).toBe(
+      "Gate 4: compare the result with the contract and accept the task; autotest coverage: 1 of 5 criteria",
+    )
+    // Всё покрыто — строки нет, сколько бы ни пришло в поле.
+    expect(gate4({ gate4Coverage: { covered: 3, total: 3, undecided: 0, unrecognized: 0 } }).summary).toBe(
+      "Gate 4: compare the result with the contract and accept the task",
+    )
+  })
+
   it("E2: AQA не дала вердикта — как «Запустить AQA заново» веба: task aqa первой командой («работа»)", () => {
     const a = gate4({}, { noVerdict: true })
     expect(a.summary).toContain("AQA gave no verdict on the criteria")
