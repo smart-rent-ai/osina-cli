@@ -48,7 +48,7 @@ import {
 import { CliError, EXIT, usageError } from "./errors.js"
 import { GUIDE_TEXT } from "./guide.js"
 import { skillInstall } from "./skill.js"
-import { beginLogin, defaultKeyName, exchangeCode, LOGIN_LEVELS, LOGIN_NOT_PENDING, LOGIN_EXPIRED, LOGIN_TTL_MS, hasDisplay, loginInteractive, newPkce, authorizeUrl, normalizeAuthCode, waitingForPerson, waitingText } from "./login-code.js"
+import { beginLogin, defaultKeyName, exchangeCode, LOGIN_LEVELS, LOGIN_NOT_PENDING, LOGIN_EXPIRED, LOGIN_TTL_MS, hasDisplay, isFinalLoginError, loginInteractive, newPkce, authorizeUrl, normalizeAuthCode, RESUME_WAIT_MS, waitForAllow, waitingForPerson, waitingText } from "./login-code.js"
 import { FOREIGN_MARK, foreignInline, PROJECT_PREFIX_RE, READ_COMMANDS, resolveProjectRef } from "./read-commands.js"
 import { GATE_COMMANDS } from "./gate-commands.js"
 import { PROJECT_COMMANDS } from "./project-commands.js"
@@ -210,10 +210,11 @@ const login: Command = {
   flags: [
     { name: "level", type: "string", value: "<read|work|settings|decisions|settings+decisions>", help: "Key level to ask for (work by default); the person can change it in the browser" },
     { name: "name", type: "string", value: "<name>", help: "Key name shown to the person (by default the computer name and the agent, e.g. “Claude Code on agent-vm”)" },
-    { name: "no-browser", type: "boolean", help: "Do not open the browser: print the link; the page shows a code to paste here (same as OSINA_NO_BROWSER=1)" },
-    { name: "no-wait", type: "boolean", help: "For agents: print the link for the person and exit at once (exit code 12); finish later with --resume --code" },
-    { name: "resume", type: "boolean", help: "Finish a sign-in started with --no-wait (the code from the page goes in --code)" },
-    { name: "code", type: "string", value: "<code>", help: "With --resume: the code the page showed after “Allow” (like BCDF-GHJK-LMNP)" },
+    { name: "no-browser", type: "boolean", help: "Do not open the browser: print the link to open on any device; the program receives the key after “Allow” (same as OSINA_NO_BROWSER=1)" },
+    { name: "no-wait", type: "boolean", help: "For agents: print the link for the person and exit at once (exit code 12); finish later with --resume" },
+    { name: "resume", type: "boolean", help: "Finish a sign-in started with --no-wait: wait until the person presses “Allow”, then save the key" },
+    { name: "for", type: "string", value: "<duration>", help: "With --resume: how long to wait for “Allow”: 90s, 5m (default 5m, at most 10m); 0 means check once" },
+    { name: "code", type: "string", value: "<code>", help: "With --resume: the code the page showed after “Allow” (like BCDF-GHJK-LMNP); only if the person sent it — not needed otherwise" },
     { name: "wait", type: "string", value: "<duration>", help: "How long to wait for “Allow” in the browser: 90s, 5m (default and maximum 10m)" },
     { name: "with-token", type: "boolean", help: "Read a ready key from stdin" },
     { name: "store", type: "string", value: "<keychain|file>", help: "Where to store the key: the macOS Keychain (default on macOS) or a 0600 file in the config folder (default elsewhere)" },
@@ -226,22 +227,25 @@ const login: Command = {
       "The program opens the browser on the page that asks whether to allow the program on this computer (by its key name) to work on your behalf.",
       "If you are not signed in to Osina in the browser, the page asks you to sign in first and comes back.",
       "Press “Allow” — the browser hands the key to the program on this computer (127.0.0.1 only), and the page says “Done, go back to the terminal”.",
-      "No browser here (SSH, a server, --no-browser, no DISPLAY on Linux): the program prints a link; open it on any device, press “Allow”, and paste the code the page shows.",
+      "No browser here (SSH, a server, --no-browser, no DISPLAY on Linux): the program prints a link; open it on any device and press “Allow” — the program receives the key by itself. Pasting the code the page can show also works.",
       "",
       "If you are an agent (no terminal: stdin is not a TTY, each call is separate):",
       "  1. osina login --no-wait --json      → exit code 12, error.details.url is the link, error.details.expiresAt the deadline",
-      "  2. Send the person the link and ask them to press “Allow” and send you the code from the page.",
+      "  2. Send the person the link and ask them to press “Allow”. They do not need to send you anything back.",
       "     Do not open the link yourself and do not press “Allow” for the person.",
-      "  3. osina login --resume --code <code>   → signed in (exit code 0)",
-      "  osina login --resume without --code: exit code 12 again (still waiting for the person) — ask the person for the code.",
+      "  3. osina login --resume              → waits for “Allow” (up to 5 min), then signed in (exit code 0)",
+      "  Still not pressed when the wait ends: exit code 12 again — remind the person and run osina login --resume once more.",
+      "  --for 2m waits up to 2 minutes; --for 0 checks once and does not wait.",
+      "  If the person sends you the code the page shows (older habit), osina login --resume --code <code> also works.",
+      "  After signing in, tell the person which account the key belongs to (data.user.email); if it is not theirs, run osina logout and start again.",
       "  Without a terminal, plain osina login behaves like --no-wait.",
       "  With --json, stdout holds only the JSON object; the instruction for the person is in error.details.instruction.",
       "  The key level is work by default. Ask for --level decisions (or settings, settings+decisions) only when the person explicitly asked: they confirm it with their password.",
       "  The program registers the start of the sign-in on the server first, so the page shows the person when and from which address it began.",
       "",
       "Levels: read — view only; work — drive tasks; settings — plus project settings and connections, no gate decisions; decisions — plus human decisions at gates, no settings; settings+decisions — both. Ask for the lowest level the job needs.",
-      "The link and the code live 10 minutes; the code works once. The settings and decisions levels are confirmed with the person's password.",
-      "Exit codes: 12 login-waiting — the person has not sent the code yet; 3 login-denied — the person pressed “Decline” (do not repeat); 3 login-code-invalid — the code is mistyped; 3 login-code-other-sign-in — the code is from another sign-in; 4 login-expired — start again; 13 cli-off — terminal sign-in is turned off on the server.",
+      "The link lives 10 minutes; the key is handed over once. The settings and decisions levels are confirmed with the person's password.",
+      "Exit codes: 12 login-waiting — the person has not pressed “Allow” yet; 3 login-denied — the person pressed “Decline” (do not repeat); 3 login-code-invalid — the code is mistyped; 3 login-code-other-sign-in — the code is from another sign-in; 4 login-expired — start again; 13 cli-off — terminal sign-in is turned off on the server.",
       "",
       "A key issued in the browser (Settings → Access keys), for CI and servers:",
       "  pbpaste | osina login --with-token            (macOS: the key goes to the Keychain)",
@@ -255,6 +259,8 @@ const login: Command = {
     "osina login",
     "osina login --level read --name ci-runner --no-browser",
     "osina login --no-wait --json",
+    "osina login --resume",
+    "osina login --resume --for 0",
     "osina login --resume --code BCDF-GHJK-LMNP",
     "osina login --with-token",
     "osina login --with-token --store file",
@@ -271,6 +277,7 @@ const login: Command = {
     const nameFlag = flagString(ctx.values, "name")
     const codeFlag = flagString(ctx.values, "code")
     const waitFlag = flagString(ctx.values, "wait")
+    const forFlag = flagString(ctx.values, "for")
     if (withToken && (levelFlag !== undefined || nameFlag !== undefined || resume || noWait || codeFlag !== undefined)) {
       throw usageError("--level, --name, --no-wait, --resume and --code are only for the sign-in in the browser: a ready key already has a level and a name", "login")
     }
@@ -278,6 +285,8 @@ const login: Command = {
       throw usageError("--resume finishes the started sign-in: its level and name are already chosen", "login")
     }
     if (codeFlag !== undefined && !resume) throw usageError("--code goes with --resume: osina login --resume --code <code>", "login")
+    if (forFlag !== undefined && (!resume || codeFlag !== undefined)) throw usageError("--for goes with --resume (without --code): osina login --resume --for 2m", "login")
+    const resumeWaitMs = forFlag === undefined ? RESUME_WAIT_MS : forFlag.trim() === "0" ? 0 : Math.min(parseDuration(forFlag), LOGIN_TTL_MS)
     const level = LOGIN_LEVELS.find((l) => l === (levelFlag ?? "work"))
     if (level === undefined) throw usageError(`--level: read, work, settings, decisions or settings+decisions, not ${levelFlag ?? ""}`, "login")
     const name = (nameFlag ?? defaultKeyName(ctx.io.env)).trim()
@@ -303,16 +312,29 @@ const login: Command = {
         throw LOGIN_EXPIRED()
       }
       ctx.out.addSecret(pending.verifier)
-      let raw = codeFlag
-      if (raw === undefined) {
-        // Без кода: человек у терминала — спросить; агент — «ждём человека».
-        if (!ctx.io.stdinIsTTY) {
+      if (codeFlag === undefined) {
+        // Без кода: ждать «Разрешить», забирая ключ по сохранённому секрету
+        // (0.14.0) — человеку переносить ничего не нужно.
+        if (resumeWaitMs > 0 && !ctx.out.json) ctx.io.writeErr(`Waiting for the person to press “Allow” (up to ${resumeWaitMs >= 60_000 ? `${Math.round(resumeWaitMs / 60_000)} min` : `${Math.max(1, Math.round(resumeWaitMs / 1000))} s`})…\n`)
+        let got: string | null
+        try {
+          got = await waitForAllow(ctx, client, pending.verifier, resumeWaitMs)
+        } catch (e) {
+          // Убрать начатый вход только на окончательном итоге (отказ, срок, «уже
+          // выдан»): сбой связи или выкатка сервера не должны терять секрет входа.
+          if (isFinalLoginError(e)) await removePendingLogin(ctx.io)
+          throw e
+        }
+        if (got === null) {
           // С --json в stdout — только JSON (инструкция — в error.details); текст — без --json.
           if (!ctx.out.json) ctx.io.writeErr(waitingText(pending.url))
           throw waitingForPerson(pending)
         }
-        raw = await ctx.io.prompt("Paste the code shown in the browser: ")
+        await removePendingLogin(ctx.io)
+        await finishLogin(ctx, client, got, store, true)
+        return EXIT.ok
       }
+      const raw = codeFlag
       const code = normalizeAuthCode(raw)
       if (code === null) {
         throw new CliError({
@@ -326,8 +348,8 @@ const login: Command = {
       try {
         token = await exchangeCode(ctx, client, code, pending.verifier)
       } catch (e) {
-        // Неверно набранный код можно повторить; остальное — вход окончен.
-        if (!(e instanceof CliError) || e.code !== "login-code-invalid") await removePendingLogin(ctx.io)
+        // Неверно набранный код и сбой связи можно повторить; окончательный итог — вход окончен.
+        if (isFinalLoginError(e)) await removePendingLogin(ctx.io)
         throw e
       }
       await removePendingLogin(ctx.io)

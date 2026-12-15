@@ -42,10 +42,13 @@ person does in the browser, on their behalf and with their rights.
 2. \`osina whoami --json\` — exit code 0: signed in; read \`key.level\`.
    Exit code 4: sign in as an agent, in two calls:
    - \`osina login --no-wait --json\` → exit code 12; \`error.details.url\` is
-     the link. Send it to the person and ask them to press “Allow” and send
-     you the code the page shows. Do not open the link yourself and do not
-     press “Allow” for the person.
-   - \`osina login --resume --code <code>\` → exit code 0: signed in.
+     the link. Send it to the person and ask them to press “Allow” (nothing
+     to send back). Do not open the link yourself and do not press “Allow”
+     for the person.
+   - \`osina login --resume\` → waits for “Allow” (up to 5 min), exit code 0:
+     signed in. Exit code 12: not pressed yet — remind the person, run again.
+   - Then tell the person which account the key belongs to (\`data.user.email\`).
+     If it is not theirs, run \`osina logout\` and start again.
 3. \`osina guide\` — read it once: key levels, gates, safety rules.
 
 ## Daily task cycle

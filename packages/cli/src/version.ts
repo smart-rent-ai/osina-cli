@@ -1,5 +1,5 @@
 /** Версия программы. Держится равной `version` в `packages/cli/package.json` (проверяет тест). */
-export const CLI_VERSION = "0.13.0"
+export const CLI_VERSION = "0.14.0"
 
 /**
  * Признак сборки одним файлом (`pnpm --filter @self/cli bundle`): сборщик

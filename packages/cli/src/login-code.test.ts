@@ -1,9 +1,10 @@
 /**
  * ВХОД «ОДНОЙ КНОПКОЙ» — `osina login` без `--with-token` (ALL-73) на
  * поддельном сервере: обратный вызов на 127.0.0.1 (метка, отказ, срок),
- * запасной путь «покажи код» (браузер не открылся, --no-browser, нет
- * DISPLAY), путь агента без терминала (--no-wait → --resume --code), где
- * лежит ключ и что печатается.
+ * путь без браузера (браузер не открылся, --no-browser, нет DISPLAY):
+ * программа сама ждёт «Разрешить», код со страницы — запасной; путь агента без
+ * терминала (--no-wait → «Разрешить» → --resume, ожидание по секрету;
+ * --resume --code для старой привычки), где лежит ключ и что печатается.
  */
 import { createHash } from "node:crypto"
 import { readFile, stat, writeFile } from "node:fs/promises"
@@ -19,14 +20,33 @@ let server: FakeServer
 let dir: string
 let exchangeAnswer: { status: number; body: unknown } = { status: 200, body: { status: "ready", token: TOKEN } }
 let beginAnswer: { status: number; body: unknown } = { status: 201, body: { begun: true } }
+const PENDING = { status: 202, body: { status: "pending", code: "login-waiting", interval: 5 } }
+/** Ответы на ожидание «Разрешить» по секрету (обмен без кода) — по очереди; кончились — «ещё ждём». */
+let waitAnswers: { status: number; body: unknown }[] = []
+/** Задержка ответов: обмена кода и ожидания по секрету (гонка двух путей). */
+let codeDelayMs = 0
+let waitDelayMs = 0
+/** Ответ «оборвать соединение» в очереди ожидания. */
+const DROP = { status: 0, body: null }
 
 beforeEach(async () => {
   dir = await tempConfigDir()
   exchangeAnswer = { status: 200, body: { status: "ready", token: TOKEN } }
   beginAnswer = { status: 201, body: { begun: true } }
+  waitAnswers = []
+  codeDelayMs = 0
+  waitDelayMs = 0
   server = await startServer((req, res) => {
     if (req.url === "/api/cli-login/begin") return json(res, beginAnswer.status, beginAnswer.body)
-    if (req.url === "/api/cli-login/exchange") return json(res, exchangeAnswer.status, exchangeAnswer.body)
+    if (req.url === "/api/cli-login/exchange" && !isCodeExchange(req)) {
+      const next = waitAnswers.shift() ?? PENDING
+      if (next.status === 0) return void res.socket?.destroy()
+      return void setTimeout(() => json(res, next.status, next.body), waitDelayMs)
+    }
+    if (req.url === "/api/cli-login/exchange") {
+      const answer = exchangeAnswer
+      return void setTimeout(() => json(res, answer.status, answer.body), codeDelayMs)
+    }
     if (req.url.startsWith("/api/cli/v1/whoami")) return json(res, 200, WHOAMI_BODY)
     return json(res, 404, { error: "not found" })
   })
@@ -42,7 +62,11 @@ const io = (opts: FakeIoOptions = {}) =>
 const TTY = { stdinIsTTY: true, stderrIsTTY: true }
 const DISPLAY = { DISPLAY: ":0" }
 
-const exchanges = (): Recorded[] => server.requests.filter((r) => r.url === "/api/cli-login/exchange")
+const isCodeExchange = (r: Recorded): boolean => "code" in (JSON.parse(r.body === "" ? "{}" : r.body) as Record<string, unknown>)
+/** Обмены кода (`code` + секрет). */
+const exchanges = (): Recorded[] => server.requests.filter((r) => r.url === "/api/cli-login/exchange" && isCodeExchange(r))
+/** Ожидание «Разрешить» по одному секрету (без кода). */
+const waits = (): Recorded[] => server.requests.filter((r) => r.url === "/api/cli-login/exchange" && !isCodeExchange(r))
 const beginsSent = (): Recorded[] => server.requests.filter((r) => r.url === "/api/cli-login/begin")
 const challenge = (verifier: string): string => createHash("sha256").update(verifier).digest("base64url")
 
@@ -163,15 +187,62 @@ describe("обратный вызов на 127.0.0.1", () => {
   })
 })
 
-describe("запасной путь: страница показывает код, человек вставляет его", () => {
-  it("браузер не открылся — ссылка без порта, вопрос «вставьте код», вход", async () => {
+describe("без браузера: программа ждёт «Разрешить» сама, код со страницы — запасной", () => {
+  it("браузер не открылся — ссылка без порта; человек нажал «Разрешить» — ключ пришёл сам, код не нужен", async () => {
+    waitAnswers = [PENDING, PENDING, { status: 200, body: { status: "ready", token: TOKEN } }]
+    const fio = io({ ...TTY, env: DISPLAY, exec: (cmd) => ({ code: cmd === "xdg-open" ? 3 : 128, stdout: "", stderr: "" }) })
+    const r = await osina(["login", "--store", "file"], fio)
+    expect(r.code).toBe(EXIT.ok)
+    expect(r.err).toContain("Could not open the browser")
+    expect(r.err).toContain("The program receives the key by itself")
+    expect(r.err).not.toMatch(/[?&]port=/)
+    expect(exchanges()).toHaveLength(0)
+    expect(waits()).toHaveLength(3)
+    const page = new URL(/(http:\/\/\S+\/cli\/authorize\?\S+)/.exec(r.err)?.[1] ?? "")
+    const body = JSON.parse(waits()[0]?.body ?? "{}") as { codeVerifier: string }
+    expect(challenge(body.codeVerifier)).toBe(page.searchParams.get("code_challenge"))
+    expect(r.out).toContain("Signed in.")
+    for (const text of [r.out, r.err]) expect(text).not.toContain(body.codeVerifier)
+  })
+
+  it("«Отклонить» на странице — ожидание кончается кодом 3 login-denied", async () => {
+    waitAnswers = [PENDING, { status: 403, body: { code: "login-denied" } }]
+    const r = await osina(["login", "--store", "file", "--no-browser", "--json"], io({ ...TTY, env: DISPLAY }))
+    expect(r.code).toBe(EXIT.refused)
+    expect(parseJsonLine(r.out)).toMatchObject({ error: { code: "login-denied" } })
+  })
+
+  it("гонка: человек вставил код, сервер выдал ключ обмену кода, а ожидание успело получить «уже выдан» — ключ сохранён, ложного отказа нет", async () => {
+    // Ответ ожидания приходит сразу, ответ обмена кода — позже: раньше это давало «already issued».
+    waitAnswers = [{ status: 409, body: { code: "login-code-used" } }, { status: 409, body: { code: "login-code-used" } }]
+    codeDelayMs = 150
+    const fio = io({ ...TTY, env: DISPLAY, answers: [CODE] })
+    const r = await osina(["login", "--store", "file", "--no-browser", "--json"], fio)
+    expect(r.code, r.out).toBe(EXIT.ok)
+    expect(parseJsonLine(r.out)).toMatchObject({ ok: true, data: { user: { email: WHOAMI_BODY.user.email } } })
+    expect(exchanges()).toHaveLength(1)
+    expect((await stat(join(dir, "token"))).mode & 0o777).toBe(0o600)
+  })
+
+  it("гонка наоборот: ключ забрал запрос ожидания, ушедший до кода; обмен кода — «уже выдан» — программа берёт ключ ожидания", async () => {
+    waitAnswers = [{ status: 200, body: { status: "ready", token: TOKEN } }]
+    waitDelayMs = 100
+    exchangeAnswer = { status: 409, body: { code: "login-code-used" } }
+    const fio = io({ ...TTY, env: DISPLAY, answers: [CODE] })
+    const r = await osina(["login", "--store", "file", "--no-browser", "--json"], fio)
+    expect(r.code, r.out).toBe(EXIT.ok)
+    expect(waits()).toHaveLength(1)
+    expect(exchanges()).toHaveLength(1)
+  })
+
+  it("браузер не открылся — человек вставил код со страницы: тоже вход (что раньше)", async () => {
     const fio = io({ ...TTY, env: DISPLAY, answers: [CODE.toLowerCase()], exec: (cmd) => ({ code: cmd === "xdg-open" ? 3 : 128, stdout: "", stderr: "" }) })
     const r = await osina(["login", "--store", "file"], fio)
     expect(r.code).toBe(EXIT.ok)
     expect(r.err).toContain("Could not open the browser")
     expect(r.err).toContain(`${server.url}/cli/authorize?`)
     expect(r.err).not.toMatch(/[?&]port=/)
-    expect(fio.prompts).toEqual(["Paste the code shown in the browser: "])
+    expect(fio.prompts).toEqual(["Waiting for “Allow”… (or paste the code the page shows and press Enter): "])
     expect(JSON.parse(exchanges()[0]?.body ?? "{}")).toMatchObject({ code: CODE })
   })
 
@@ -197,7 +268,7 @@ describe("запасной путь: страница показывает ко�
   })
 })
 
-describe("агент без терминала: --no-wait → --resume --code", () => {
+describe("агент без терминала: --no-wait → «Разрешить» → --resume", () => {
   const start = async (argv: readonly string[] = ["--no-wait", "--json"], env: Record<string, string> = {}) => {
     const r = await osina(["login", "--store", "file", ...argv], io({ env }))
     expect(r.code).toBe(EXIT.human)
@@ -212,9 +283,11 @@ describe("агент без терминала: --no-wait → --resume --code", 
     const url = new URL(out.error.details.url)
     expect(url.origin + url.pathname).toBe(`${server.url}/cli/authorize`)
     expect(url.searchParams.has("port")).toBe(false)
-    expect(out.error.details.mode).toBe("code")
-    expect(out.error.details.resume).toBe("osina login --resume --code <code>")
+    expect(out.error.details.mode).toBe("allow")
+    expect(out.error.details.resume).toBe("osina login --resume")
     expect(out.error.details.instruction).toContain("Do not open the link yourself")
+    expect(out.error.details.instruction).toContain("They do not need to send you anything back")
+    expect(out.error.details.instruction).not.toContain("code")
     expect(Date.parse(out.error.details.expiresAt) - Date.now()).toBeGreaterThan(9 * 60_000)
     // С --json в stdout — ровно один объект, человеческий текст не печатается.
     expect(r.out.trim().split("\n")).toHaveLength(1)
@@ -264,14 +337,117 @@ describe("агент без терминала: --no-wait → --resume --code", 
     expect(exchanges()).toHaveLength(1)
   })
 
-  it("--resume без кода — снова код 12 «ждём человека» с той же ссылкой; начатый вход цел", async () => {
+  it("--resume без кода ждёт «Разрешить» по секрету из файла: ключ сохранён, файл удалён, кода не было", async () => {
+    const r = await start()
+    const url = new URL((parseJsonLine(r.out) as { error: { details: { url: string } } }).error.details.url)
+    waitAnswers = [PENDING, PENDING, PENDING, { status: 200, body: { status: "ready", token: TOKEN } }]
+    const done = await osina(["login", "--resume", "--store", "file"], io())
+    expect(done.code).toBe(EXIT.ok)
+    expect(done.err).toContain("Waiting for the person to press “Allow” (up to 5 min)")
+    expect(done.out).toContain("Signed in.")
+    // Чья учётная запись и какой уровень — названо сразу (ссылка могла утечь).
+    expect(done.out).toContain(`You: ${WHOAMI_BODY.user.email}`)
+    expect(done.out).toMatch(/Key: .*, level /)
+    expect(waits()).toHaveLength(4)
+    expect(exchanges()).toHaveLength(0)
+    for (const w of waits()) {
+      const body = JSON.parse(w.body) as Record<string, unknown>
+      expect(Object.keys(body)).toEqual(["codeVerifier"])
+      expect(challenge(String(body.codeVerifier))).toBe(url.searchParams.get("code_challenge"))
+      expect(w.headers.authorization).toBeUndefined()
+    }
+    await expect(stat(join(dir, "login-pending.json"))).rejects.toThrow()
+    expect((await stat(join(dir, "token"))).mode & 0o777).toBe(0o600)
+  })
+
+  it("--resume --for 0: спросить один раз; не нажато — код 12 с той же ссылкой, начатый вход цел, потом --resume входит", async () => {
     const r = await start()
     const url = (parseJsonLine(r.out) as { error: { details: { url: string } } }).error.details.url
-    const wait = await osina(["login", "--resume", "--json"], io())
+    const wait = await osina(["login", "--resume", "--for", "0", "--json"], io())
     expect(wait.code).toBe(EXIT.human)
     expect(wait.err).toBe("")
-    expect(parseJsonLine(wait.out)).toMatchObject({ error: { code: "login-waiting", details: { url } } })
-    expect((await osina(["login", "--resume", "--code", CODE], io())).code).toBe(EXIT.ok)
+    expect(parseJsonLine(wait.out)).toMatchObject({ error: { code: "login-waiting", details: { url, resume: "osina login --resume" } } })
+    expect(waits()).toHaveLength(1)
+    const text = await osina(["login", "--resume", "--for", "0"], io())
+    expect(text.code).toBe(EXIT.human)
+    expect(text.err).toContain("Run: osina login --resume")
+    expect(text.err).not.toContain("Waiting for the person")
+    waitAnswers = [{ status: 200, body: { status: "ready", token: TOKEN } }]
+    expect((await osina(["login", "--resume", "--store", "file"], io())).code).toBe(EXIT.ok)
+  })
+
+  it("--resume ждёт не дольше --for: 15 с при шаге 5 с — четыре вопроса, потом код 12", async () => {
+    await start()
+    const r = await osina(["login", "--resume", "--for", "15s", "--json"], io())
+    expect(r.code).toBe(EXIT.human)
+    expect(waits()).toHaveLength(4)
+    expect(await stat(join(dir, "login-pending.json"))).toBeTruthy()
+  })
+
+  it("--resume: «Отклонить» — код 3, просрочка — код 4, уже выдан — код 3; начатый вход убран", async () => {
+    for (const [answer, exit, code] of [
+      [{ status: 403, body: { code: "login-denied" } }, EXIT.refused, "login-denied"],
+      [{ status: 410, body: { code: "login-expired" } }, EXIT.auth, "login-expired"],
+      [{ status: 404, body: { code: "login-not-found" } }, EXIT.auth, "login-expired"],
+      [{ status: 409, body: { code: "login-code-used" } }, EXIT.refused, "login-delivered"],
+    ] as const) {
+      await start()
+      waitAnswers = [PENDING, answer]
+      const r = await osina(["login", "--resume", "--json"], io())
+      expect(r.code, code).toBe(exit)
+      expect(parseJsonLine(r.out)).toMatchObject({ error: { code } })
+      await expect(stat(join(dir, "login-pending.json"))).rejects.toThrow()
+    }
+  })
+
+  it("--resume: сервер старше программы (ключ без кода не отдаёт) — код 12 с советом взять код; начатый вход цел, --code входит", async () => {
+    await start()
+    waitAnswers = [{ status: 400, body: { code: "login-code-unknown" } }]
+    const r = await osina(["login", "--resume", "--json"], io())
+    expect(r.code).toBe(EXIT.human)
+    expect(parseJsonLine(r.out)).toMatchObject({ error: { code: "login-waiting", next: "Ask the person for the code on the page, then run: osina login --resume --code <code>" } })
+    expect((await osina(["login", "--resume", "--code", CODE, "--store", "file"], io())).code).toBe(EXIT.ok)
+  })
+
+  it("--resume: сбой сервера на время (503, обрыв соединения, выкатка) — ждём дальше, ключ получен; начатый вход не теряется", async () => {
+    await start()
+    waitAnswers = [{ status: 503, body: { code: "server-draining", retryAfter: 3 } }, DROP, { status: 502, body: { error: "bad gateway" } }, { status: 200, body: { status: "ready", token: TOKEN } }]
+    const ok = await osina(["login", "--resume", "--store", "file"], io())
+    expect(ok.code, ok.err).toBe(EXIT.ok)
+    expect(waits()).toHaveLength(4)
+  })
+
+  it("--resume: сервер недоступен до конца ожидания — код 12, файл с секретом на месте, следующий --resume входит", async () => {
+    await start()
+    waitAnswers = Array.from({ length: 4 }, () => ({ status: 503, body: { code: "server-draining" } }))
+    const r = await osina(["login", "--resume", "--for", "15s", "--json"], io())
+    expect(r.code).toBe(EXIT.human)
+    expect(parseJsonLine(r.out)).toMatchObject({ error: { code: "login-waiting" } })
+    expect(await stat(join(dir, "login-pending.json"))).toBeTruthy()
+    // Обрыв соединения на единственном вопросе (--for 0) — тоже не окончательный итог.
+    waitAnswers = [DROP]
+    const dropped = await osina(["login", "--resume", "--for", "0", "--json"], io())
+    expect(dropped.code).toBe(EXIT.human)
+    expect(await stat(join(dir, "login-pending.json"))).toBeTruthy()
+    waitAnswers = [{ status: 200, body: { status: "ready", token: TOKEN } }]
+    expect((await osina(["login", "--resume", "--store", "file"], io())).code).toBe(EXIT.ok)
+  })
+
+  it("--resume --code: сервер недоступен — начатый вход цел, повтор с тем же кодом входит", async () => {
+    await start()
+    exchangeAnswer = { status: 503, body: { code: "server-draining" } }
+    const r = await osina(["login", "--resume", "--code", CODE, "--json"], io())
+    expect(r.code).toBe(EXIT.unavailable)
+    expect(await stat(join(dir, "login-pending.json"))).toBeTruthy()
+    exchangeAnswer = { status: 200, body: { status: "ready", token: TOKEN } }
+    expect((await osina(["login", "--resume", "--code", CODE, "--store", "file"], io())).code).toBe(EXIT.ok)
+  })
+
+  it("--resume: частый опрос (429) — подождать и спросить снова", async () => {
+    await start()
+    waitAnswers = [{ status: 429, body: { code: "rate-limited", retryAfter: 7 } }, { status: 200, body: { status: "ready", token: TOKEN } }]
+    expect((await osina(["login", "--resume", "--store", "file"], io())).code).toBe(EXIT.ok)
+    expect(waits()).toHaveLength(2)
   })
 
   it("неверный код — код 3, можно повторить с верным; не код вовсе — без запроса", async () => {
@@ -328,6 +504,8 @@ describe("неверный вызов и прочее", () => {
     for (const argv of [
       ["login", "--code", CODE],
       ["login", "--resume", "--level", "read"],
+      ["login", "--for", "1m"],
+      ["login", "--resume", "--code", CODE, "--for", "1m"],
       ["login", "--with-token", "--level", "read"],
       ["login", "--level", "root"],
       ["login", "--store", "cloud"],

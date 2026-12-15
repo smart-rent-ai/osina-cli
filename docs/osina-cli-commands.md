@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.13.0. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.0. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
@@ -80,20 +80,23 @@ Sign-in in the browser (default, for a person at the terminal):
 The program opens the browser on the page that asks whether to allow the program on this computer (by its key name) to work on your behalf.  
 If you are not signed in to Osina in the browser, the page asks you to sign in first and comes back.  
 Press “Allow” — the browser hands the key to the program on this computer (127.0.0.1 only), and the page says “Done, go back to the terminal”.  
-No browser here (SSH, a server, --no-browser, no DISPLAY on Linux): the program prints a link; open it on any device, press “Allow”, and paste the code the page shows.  
+No browser here (SSH, a server, --no-browser, no DISPLAY on Linux): the program prints a link; open it on any device and press “Allow” — the program receives the key by itself. Pasting the code the page can show also works.  
 If you are an agent (no terminal: stdin is not a TTY, each call is separate):  
   1. osina login --no-wait --json      → exit code 12, error.details.url is the link, error.details.expiresAt the deadline  
-  2. Send the person the link and ask them to press “Allow” and send you the code from the page.  
+  2. Send the person the link and ask them to press “Allow”. They do not need to send you anything back.  
      Do not open the link yourself and do not press “Allow” for the person.  
-  3. osina login --resume --code <code>   → signed in (exit code 0)  
-  osina login --resume without --code: exit code 12 again (still waiting for the person) — ask the person for the code.  
+  3. osina login --resume              → waits for “Allow” (up to 5 min), then signed in (exit code 0)  
+  Still not pressed when the wait ends: exit code 12 again — remind the person and run osina login --resume once more.  
+  --for 2m waits up to 2 minutes; --for 0 checks once and does not wait.  
+  If the person sends you the code the page shows (older habit), osina login --resume --code <code> also works.  
+  After signing in, tell the person which account the key belongs to (data.user.email); if it is not theirs, run osina logout and start again.  
   Without a terminal, plain osina login behaves like --no-wait.  
   With --json, stdout holds only the JSON object; the instruction for the person is in error.details.instruction.  
   The key level is work by default. Ask for --level decisions (or settings, settings+decisions) only when the person explicitly asked: they confirm it with their password.  
   The program registers the start of the sign-in on the server first, so the page shows the person when and from which address it began.  
 Levels: read — view only; work — drive tasks; settings — plus project settings and connections, no gate decisions; decisions — plus human decisions at gates, no settings; settings+decisions — both. Ask for the lowest level the job needs.  
-The link and the code live 10 minutes; the code works once. The settings and decisions levels are confirmed with the person's password.  
-Exit codes: 12 login-waiting — the person has not sent the code yet; 3 login-denied — the person pressed “Decline” (do not repeat); 3 login-code-invalid — the code is mistyped; 3 login-code-other-sign-in — the code is from another sign-in; 4 login-expired — start again; 13 cli-off — terminal sign-in is turned off on the server.  
+The link lives 10 minutes; the key is handed over once. The settings and decisions levels are confirmed with the person's password.  
+Exit codes: 12 login-waiting — the person has not pressed “Allow” yet; 3 login-denied — the person pressed “Decline” (do not repeat); 3 login-code-invalid — the code is mistyped; 3 login-code-other-sign-in — the code is from another sign-in; 4 login-expired — start again; 13 cli-off — terminal sign-in is turned off on the server.  
 A key issued in the browser (Settings → Access keys), for CI and servers:  
   pbpaste | osina login --with-token            (macOS: the key goes to the Keychain)  
   osina login --with-token < key                (Linux and others: the file ~/.config/osina/token with mode 0600)  
@@ -106,6 +109,8 @@ Instead of signing in you can set the OSINA_TOKEN variable; it overrides the sav
 osina login
 osina login --level read --name ci-runner --no-browser
 osina login --no-wait --json
+osina login --resume
+osina login --resume --for 0
 osina login --resume --code BCDF-GHJK-LMNP
 osina login --with-token
 osina login --with-token --store file
@@ -116,10 +121,11 @@ osina login --with-token --url https://app.osina.ai
 |---|---|
 | `--level <read|work|settings|decisions|settings+decisions>` | Key level to ask for (work by default); the person can change it in the browser |
 | `--name <name>` | Key name shown to the person (by default the computer name and the agent, e.g. “Claude Code on agent-vm”) |
-| `--no-browser` | Do not open the browser: print the link; the page shows a code to paste here (same as OSINA_NO_BROWSER=1) |
-| `--no-wait` | For agents: print the link for the person and exit at once (exit code 12); finish later with --resume --code |
-| `--resume` | Finish a sign-in started with --no-wait (the code from the page goes in --code) |
-| `--code <code>` | With --resume: the code the page showed after “Allow” (like BCDF-GHJK-LMNP) |
+| `--no-browser` | Do not open the browser: print the link to open on any device; the program receives the key after “Allow” (same as OSINA_NO_BROWSER=1) |
+| `--no-wait` | For agents: print the link for the person and exit at once (exit code 12); finish later with --resume |
+| `--resume` | Finish a sign-in started with --no-wait: wait until the person presses “Allow”, then save the key |
+| `--for <duration>` | With --resume: how long to wait for “Allow”: 90s, 5m (default 5m, at most 10m); 0 means check once |
+| `--code <code>` | With --resume: the code the page showed after “Allow” (like BCDF-GHJK-LMNP); only if the person sent it — not needed otherwise |
 | `--wait <duration>` | How long to wait for “Allow” in the browser: 90s, 5m (default and maximum 10m) |
 | `--with-token` | Read a ready key from stdin |
 | `--store <keychain|file>` | Where to store the key: the macOS Keychain (default on macOS) or a 0600 file in the config folder (default elsewhere) |
@@ -3236,7 +3242,7 @@ osina admin audit --json --before 1200
 
 ## Error codes
 
-All `error.code` values (463) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
+All `error.code` values (464) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
 
 | `error.code` | Exit code | Stable | Meaning | What to do |
 |---|---|---|---|---|
@@ -3259,8 +3265,8 @@ All `error.code` values (463) are the same for the server and the program: Latin
 | `key-not-allowed` | 13 | stable | this account may not have keys (it is not on the allow list) | Signing in again will not help: tell the person; the server administrator decides |
 | `key-required` | 4 | stable | no key: neither a saved one nor OSINA_TOKEN | Ask the person to sign in: osina login (or set the key in OSINA_TOKEN) |
 | `key-revoked` | 4 | stable | the key is revoked | Ask the person to sign in again: osina login |
-| `login-denied` | 3 | stable | the person declined the sign-in by code | Do nothing: the person declined |
-| `login-expired` | 4 | stable | the sign-in code has expired | Start signing in again: osina login |
+| `login-denied` | 3 | stable | the person declined the sign-in | Do nothing: the person declined |
+| `login-expired` | 4 | stable | the sign-in has expired | Start signing in again: osina login |
 | `merge-blocked` | 3 | stable | not merged: merging is blocked (red CI, missing reviews, branch rules) | See why: osina pr view <task> |
 | `merge-conflict` | 3 | stable | not merged: the PR conflicts with the main branch | See the PR: osina pr view <task> |
 | `merge-waiting` | 6 | stable | not merged yet: GitHub is still computing the checks or mergeability; the system will try again on its own | Wait: osina task wait <task> |
@@ -3490,6 +3496,7 @@ All `error.code` values (463) are the same for the server and the program: Latin
 | `linear-link-missing` | 1 | may change | the Linear connection link did not arrive | Connect in the browser: project settings → “Connect Linear” |
 | `link-consumed` | 2 | may change | the link was already used | Ask for a new link in the browser |
 | `link-invalid` | 2 | may change | the link is invalid | Ask for a new link in the browser |
+| `login-approved-by-other` | 3 | may change | the sign-in was already allowed by another account | Start signing in again: osina login |
 | `login-broken` | 1 | may change | the program's sign-in by code broke on the server | Start signing in again: osina login |
 | `login-busy` | 5 | may change | the server is busy with a sign-in | Retry later |
 | `login-code-invalid` | 3 | may change | the code from the page is mistyped or unknown | Check the code with the person and repeat: osina login --resume --code <code> |
@@ -3504,7 +3511,7 @@ All `error.code` values (463) are the same for the server and the program: Latin
 | `login-rate-limited` | 5 | may change | too many sign-in attempts | Retry in a few minutes |
 | `login-required` | 2 | may change | the test account login is required | Add --login <login> |
 | `login-verifier-mismatch` | 3 | may change | the sign-in code was shown with another program's secret; it is cancelled | Start signing in again: osina login |
-| `login-waiting` | 12 | may change | the sign-in waits for the person to press “Allow” and send you the code from the page | Send the person the link (error.details.url), then: osina login --resume --code <code> |
+| `login-waiting` | 12 | may change | the sign-in waits for the person to press “Allow” | Send the person the link (error.details.url) and ask them to press “Allow”, then: osina login --resume (it waits for the press) |
 | `lookup-failed` | 5 | may change | the tracker did not answer | Retry later |
 | `merge-behind` | 6 | may change | not merged yet: the PR branch is behind the main branch; the system will update it and try again | Wait: osina task wait <task> |
 | `merge-deferred` | 6 | may change | not merged yet: busy with other work; the system will try again on its own | Wait: osina task wait <task> |

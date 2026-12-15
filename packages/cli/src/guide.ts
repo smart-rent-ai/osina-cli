@@ -398,18 +398,24 @@ ${CONCEPTS_TEXT}
      osina login --no-wait --json
        exits at once with code 12 (login-waiting); error.details.url is the
        link, error.details.expiresAt the deadline (10 minutes).
-     Send the person the link and ask them to press “Allow” and send you the
-     code the page shows (like BCDF-GHJK-LMNP). Do not open the link yourself
-     and do not press “Allow” for the person. Say that you started the
-     sign-in and which key level you asked for.
+     Send the person the link and ask them to press “Allow”; they do not need
+     to send you anything back. Do not open the link yourself and do not
+     press “Allow” for the person. Say that you started the sign-in and which
+     key level you asked for.
      The level is work by default; ask for a higher one (--level decisions,
      settings or settings+decisions) only when the person asked you to: they
      confirm it with their password. The page shows the person when and from
      which address the sign-in started.
-     osina login --resume --code <code>
-       exit code 0: signed in. Exit code 12 again (without --code): still
-       waiting for the person. 3 login-code-invalid: check the code with the
-       person. 4 login-expired: start again with --no-wait.
+     osina login --resume
+       waits until the person presses “Allow” (up to 5 minutes; --for 2m to
+       change, --for 0 to check once), then exit code 0: signed in. Exit
+       code 12 again: still not pressed — remind the person and run it once
+       more. 4 login-expired: start again with --no-wait. If the person sends
+       you the code the page can show, osina login --resume --code <code>
+       also works.
+     After signing in, tell the person which account the key belongs to
+     (data.user.email and data.key.level in the JSON). If it is not their
+     account (someone else pressed “Allow”), run osina logout and start again.
    The login-denied refusal (exit code 3) is the person's decision: do not
    sign in again.
 `

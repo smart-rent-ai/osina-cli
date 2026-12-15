@@ -118,8 +118,12 @@ export interface Io {
   readonly stderrIsTTY: boolean
   /** Весь stdin до конца. */
   readonly readStdin: () => Promise<string>
-  /** Задать вопрос в терминале (вопрос — в stderr) и прочитать строку ответа. */
-  readonly prompt: (question: string) => Promise<string>
+  /**
+   * Задать вопрос в терминале (вопрос — в stderr) и прочитать строку ответа.
+   * `signal` снимает вопрос (ответ — пустая строка): так вход без браузера
+   * перестаёт ждать код, когда ключ уже пришёл после «Разрешить».
+   */
+  readonly prompt: (question: string, signal?: AbortSignal) => Promise<string>
   readonly writeOut: (chunk: string | Uint8Array) => void
   readonly writeErr: (chunk: string) => void
   /** HTTP-запрос. Переадресации не выполняются: ключ не уходит на другой адрес. */
@@ -257,10 +261,22 @@ export const realIo = (): Io => ({
   stdoutIsTTY: process.stdout.isTTY === true,
   stderrIsTTY: process.stderr.isTTY === true,
   readStdin: () => readAll(process.stdin),
-  prompt: (question) =>
+  prompt: (question, signal) =>
     new Promise((resolve) => {
       const rl = createInterface({ input: process.stdin, output: process.stderr })
+      if (signal?.aborted === true) {
+        rl.close()
+        resolve("")
+        return
+      }
+      const onAbort = (): void => {
+        process.stderr.write("\n")
+        rl.close()
+        resolve("")
+      }
+      signal?.addEventListener("abort", onAbort, { once: true })
       rl.question(question, (answer) => {
+        signal?.removeEventListener("abort", onAbort)
         rl.close()
         resolve(answer)
       })

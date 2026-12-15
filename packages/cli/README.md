@@ -66,10 +66,12 @@ osina logout
 `osina login` opens the browser on the page “Allow the program on this
 computer to work on your behalf?”; the person presses “Allow” and the key comes
 back to the program on this computer (a settings or decisions key needs the
-password). Without a browser the page shows a code to paste into the terminal.
-An agent without a terminal signs in in two calls: `osina login --no-wait
---json` (exit code 12, the link is in `error.details.url`; the person presses
-“Allow” and sends the code), then `osina login --resume --code <code>`.
+password). Without a browser the program prints the link and picks up the key
+by itself once the person presses “Allow”. An agent without a terminal signs in
+in two calls: `osina login --no-wait --json` (exit code 12, the link is in
+`error.details.url`; the person presses “Allow”, nothing to send back), then
+`osina login --resume`, which waits for the press (up to 5 minutes; `--for 0`
+checks once). `osina login --resume --code <code>` still works.
 `osina skill install` teaches Claude Code or Codex to use the program.
 A ready key (CI) goes only as a stream or in the `OSINA_TOKEN` variable, never
 as an argument. The key is stored in the macOS Keychain on macOS and in a 0600

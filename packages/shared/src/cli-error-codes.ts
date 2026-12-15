@@ -254,7 +254,7 @@ const CORE_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "update-not-replaceable": p(E.refused, "the program cannot be replaced in place", "Reinstall the program"),
   "update-unsigned": p(E.refused, "the new build's signature cannot be verified; it is not updated without --allow-unsigned", "Reinstall the program from the server, or update with --allow-unsigned on the person's instruction"),
   "update-signature-missing": p(E.refused, "a signing key is built in, but the server sent no signature; only a reinstall helps", "Reinstall the program"),
-  "login-denied": p(E.refused, "the person declined the sign-in by code", "Do nothing: the person declined"),
+  "login-denied": p(E.refused, "the person declined the sign-in", "Do nothing: the person declined"),
   "login-delivered": p(E.refused, "the key for this sign-in was already issued", "Start signing in again: osina login"),
   "skill-write-failed": p(E.unexpected, "the agent instructions file could not be written", "Choose a folder you can write to: osina skill install --dir <folder>"),
   "skill-file-symlink": p(E.refused, "the agent instructions file is a symbolic link; nothing was written", "Choose another folder: osina skill install --dir <folder>"),
@@ -278,9 +278,9 @@ const CORE_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "launch-check-running": p(E.timeout, "the launch test is still running", "Look later: osina project launch view --project <project>"),
   // ── Ждали человека в браузере (12)
   "connect-not-finished": p(E.human, "the person did not finish connecting in the browser in time", "Give the person the link again; the command in error.next makes a new one"),
-  "login-waiting": p(E.human, "the sign-in waits for the person to press “Allow” and send you the code from the page", "Send the person the link (error.details.url), then: osina login --resume --code <code>"),
+  "login-waiting": p(E.human, "the sign-in waits for the person to press “Allow”", "Send the person the link (error.details.url) and ask them to press “Allow”, then: osina login --resume (it waits for the press)"),
   // ── Нужно войти заново (4)
-  "login-expired": p(E.auth, "the sign-in code has expired", "Start signing in again: osina login"),
+  "login-expired": p(E.auth, "the sign-in has expired", "Start signing in again: osina login"),
   // ── Программа устарела (7)
   "cli-outdated": s(E.outdated, "the program is older than the server allows", "osina update"),
   // ── Нужно подтверждение (8)
@@ -471,6 +471,7 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "login-busy": s(E.unavailable, "the server is busy with a sign-in", LATER),
   "login-code-unknown": s(E.notFound, "no such sign-in code", "Start signing in again: osina login"),
   "login-gone": s(E.refused, "the sign-in with this code is over", "Start signing in again: osina login"),
+  "login-approved-by-other": s(E.refused, "the sign-in was already allowed by another account", "Start signing in again: osina login"),
   "login-not-begun": s(E.refused, "the sign-in was not started by the program, is already allowed, or expired; no code is shown", "Start signing in again: osina login"),
   "login-code-used": s(E.refused, "the sign-in code was already exchanged for a key", "Start signing in again: osina login"),
   "login-verifier-mismatch": s(E.refused, "the sign-in code was shown with another program's secret; it is cancelled", "Start signing in again: osina login"),

@@ -604,13 +604,14 @@ export const CLI_VERSION_HEADER = "x-osina-cli-version"
 export const CLI_MIN_VERSION = "0.1.0"
 
 /**
- * С какой версии программа умеет вход агента в два шага (`osina login
- * --no-wait` → `--resume --code`) и вход «одной кнопкой». Инструкция для
- * агента (`/cli/agent.md`) велит обновить программу старее этой; общий
- * минимум `CLI_MIN_VERSION` не поднимается — старая программа работает как
- * раньше (вход по коду на `/cli/login`).
+ * С какой версии программа умеет вход агента в два шага без кода (`osina
+ * login --no-wait` → человек жмёт «Разрешить» → `--resume`, программа ждёт
+ * нажатия сама; 0.14.0). Инструкция для агента (`/cli/agent.md`) велит
+ * обновить программу старее этой; общий минимум `CLI_MIN_VERSION` не
+ * поднимается — старая программа работает как раньше (0.13.0 — `--resume
+ * --code`, ещё старее — вход по коду на `/cli/login`).
  */
-export const CLI_AGENT_LOGIN_MIN_VERSION = "0.13.0"
+export const CLI_AGENT_LOGIN_MIN_VERSION = "0.14.0"
 
 /** Версия `a.b.c` по частям; хвост `-…` (пререлиз) не учитывается. `null` — не версия. */
 const versionParts = (v: string): readonly number[] | null => {
