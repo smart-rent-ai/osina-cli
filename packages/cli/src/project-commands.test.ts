@@ -141,6 +141,98 @@ describe("project create / edit / delete (С7)", () => {
     expect(writes()).toHaveLength(0)
   })
 
+  it("create --repo --onboarding --dry-run ключом «работа»: нужен уровень «настройки», ключа не хватит (живой проход 15.12)", async () => {
+    await knownLevel("work")
+    const j = await osina(["project", "create", "x", "--repo", "acme/x", "--onboarding", "--dry-run", "--json"], io())
+    expect(j.code).toBe(EXIT.ok)
+    expect(onlyJson(j.out)).toMatchObject({
+      ok: true,
+      data: { dryRun: true, level: "settings", keyLevel: "work", keyEnough: false, sequence: true, requests: [{ action: "project.create" }, { action: "project.set" }, { action: "task.create" }] },
+    })
+    expect(JSON.stringify(onlyJson(j.out))).toContain("exit code 11 scope-insufficient")
+    const h = await osina(["project", "create", "x", "--repo", "acme/x", "--dry-run"], io())
+    expect(h.out).toContain("Key level: settings (this key: work as of the last sign-in or whoami, NOT enough)")
+    // Тот же уровень, что у настоящего запуска: он отказывает кодом 11.
+    expect((await osina(["project", "create", "x", "--repo", "acme/x"], io())).code).toBe(EXIT.level)
+    // Без --repo — «работа», ключа хватает.
+    const w = await osina(["project", "create", "x", "--onboarding", "--dry-run", "--json"], io())
+    expect(onlyJson(w.out)).toMatchObject({ ok: true, data: { level: "work", keyLevel: "work", keyEnough: true } })
+    // Неверный --repo — тот же отказ кодом 2, что у настоящего запуска.
+    for (const bad of ["  ", "not a repo"]) {
+      const d = await osina(["project", "create", "x", "--repo", bad, "--dry-run", "--json"], io())
+      expect(d.code).toBe(EXIT.usage)
+      expect(onlyJson(d.out)).toMatchObject({ ok: false, error: { code: "bad-repository" } })
+      expect((await osina(["project", "create", "x", "--repo", bad, "--json"], io())).code).toBe(EXIT.usage)
+    }
+    expect(server.requests).toHaveLength(0)
+  })
+
+  it("set --dry-run: --repo и --default-agent — «настройки», имя — «работа»; уровень ключа неизвестен — keyEnough null", async () => {
+    await knownLevel("work")
+    for (const flags of [["--repo", "acme/x"], ["--default-agent", "coder"]]) {
+      const r = await osina(["project", "set", ...flags, "--dry-run", "--json"], io())
+      expect(onlyJson(r.out)).toMatchObject({ ok: true, data: { level: "settings", keyLevel: "work", keyEnough: false } })
+    }
+    const n = await osina(["project", "set", "--name", "cats", "--dry-run", "--json"], io())
+    expect(onlyJson(n.out)).toMatchObject({ ok: true, data: { level: "work", keyEnough: true } })
+    const unknown = await osina(["project", "set", "--repo", "acme/x", "--dry-run", "--json"], io({ env: { OSINA_CONFIG_DIR: await tempConfigDir() } }))
+    expect(onlyJson(unknown.out)).toMatchObject({ ok: true, data: { level: "settings", keyLevel: null, keyEnough: null } })
+    expect(server.requests).toHaveLength(0)
+  })
+
+  it("create --repo: GitHub не пустил (auth-failed) — next с настройками проекта и правами ключа, текстом и в --json", async () => {
+    serve({
+      level: "settings",
+      handlers: { "project.set": (_r, res) => json(res, 200, { id: PID, name: "x", description: null, githubRepo: "acme/x", githubAccess: { code: "auth-failed" } }) },
+    })
+    const h = await osina(["project", "create", "x", "--repo", "acme/x"], io())
+    expect(h.code).toBe(EXIT.ok)
+    expect(h.out).toContain("no access (auth-failed)")
+    expect(h.out).toContain(`${WEB}/projects/${PID}?tab=settings`)
+    for (const right of ["github_pat_", "Contents — Read and write", "Pull requests — Read and write", "Workflows — Read and write", "Actions, Commit statuses, Checks — Read-only", "Metadata — Read-only", "ghp_", "repo scope", `osina project github set --token --from-file <file> --project ${PID}`, "never paste it into the chat"]) {
+      expect(h.out, right).toContain(right)
+    }
+    const j = await osina(["project", "create", "x", "--repo", "acme/x", "--json"], io())
+    const data = onlyJson(j.out).data as { next?: string; githubAccess?: unknown }
+    expect(data.githubAccess).toEqual({ code: "auth-failed" })
+    expect(data.next).toContain("?tab=settings")
+    expect(data.next).toContain("Workflows — Read and write")
+    // Приложение GitHub — только если оно есть на сервере (config.githubApp).
+    expect(data.next).not.toContain("--app")
+    serve({
+      level: "settings",
+      handlers: {
+        config: (_r, res) => json(res, 200, { githubApp: true }),
+        "project.set": (_r, res) => json(res, 200, { id: PID, name: "x", description: null, githubRepo: "acme/x", githubAccess: { code: "auth-failed" } }),
+      },
+    })
+    const withApp = onlyJson((await osina(["project", "create", "x", "--repo", "acme/x", "--json"], io())).out).data as { next?: string }
+    expect(withApp.next).toContain(`osina project github set --app --project ${PID}`)
+    // Не про ключ: защищённая ветка, сеть, беда на сервере — прав ключа не просить.
+    for (const [code, says] of [["branch-protected", "protected branch"], ["network", "GitHub did not answer"], ["key-unreadable", "Not a problem of the person's key"], ["unknown", "Not a problem of the person's key"]] as const) {
+      serve({ level: "settings", handlers: { "project.set": (_r, res) => json(res, 200, { id: PID, name: "x", description: null, githubRepo: "acme/x", githubAccess: { code } }) } })
+      const d = onlyJson((await osina(["project", "create", "x", "--repo", "acme/x", "--json"], io())).out).data as { next?: string }
+      expect(d.next, code).toContain(says)
+      expect(d.next, code).not.toContain("github_pat_")
+    }
+    // Текстом адрес проекта читается один раз.
+    server.requests.length = 0
+    serve({ level: "settings", handlers: { "project.set": (_r, res) => json(res, 200, { id: PID, name: "x", description: null, githubRepo: "acme/x", githubAccess: { code: "auth-failed" } }) } })
+    await osina(["project", "create", "x", "--repo", "acme/x"], io())
+    expect(names().filter((n) => n === "project.view")).toHaveLength(1)
+    // Доступ есть — next нет.
+    serve({ level: "settings", handlers: { "project.set": (_r, res) => json(res, 200, { id: PID, name: "x", description: null, githubRepo: "acme/x" }) } })
+    const ok = await osina(["project", "create", "x", "--repo", "acme/x", "--json"], io())
+    expect(onlyJson(ok.out).data).not.toHaveProperty("next")
+  })
+
+  it("справка github set и github view: какой ключ просить у человека и как его передать", async () => {
+    for (const cmd of [["project", "github", "set"], ["project", "github", "view"]]) {
+      const r = await osina(["help", ...cmd], io())
+      for (const t of ["github_pat_", "limited to this repository", "Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows)", "Metadata — Read-only (automatic)", "ghp_", "never paste it into the chat"]) expect(r.out, `${cmd.join(" ")}: ${t}`).toContain(t)
+    }
+  })
+
   it("edit: --default-agent ключом «работа» — код 11; имя — «работа», уходит PATCH", async () => {
     await knownLevel("work")
     expect((await osina(["project", "set", "--default-agent", "coder"], io())).code).toBe(EXIT.level)

@@ -174,7 +174,7 @@ export const LOGIN_EXPIRED = (): CliError =>
   new CliError({
     code: "login-expired",
     exit: EXIT.auth,
-    message: "The sign-in expired: “Allow” was not pressed, or the code was not used, within 10 minutes",
+    message: "The sign-in expired: “Allow” was not pressed within 10 minutes",
     next: "Run osina login again and finish within 10 minutes",
   })
 

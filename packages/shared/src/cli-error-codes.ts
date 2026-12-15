@@ -15,6 +15,7 @@
  * отдаёт любая ручка сервера (`c.json({ code | error: "…" }, 4xx|5xx)`), должен
  * быть в `CLI_ERROR_CODES` — это проверяет тест программы `codes.test.ts`.
  */
+import { GITHUB_ACCESS_NEXT_EN, GITHUB_TOKEN_NEXT_EN, GITHUB_TOKEN_NEXT_NEUTRAL_EN } from "./github-token-rights.js"
 
 /** Коды завершения. Каждому — одна реакция агента. */
 export const CLI_EXIT = {
@@ -246,7 +247,7 @@ const CORE_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "retry-not-yet": p(E.refused, "the triage advises retrying later", "Retry later: osina failure retry <task>"),
   "retry-by-message": p(E.refused, "the Assistant's turn failed; a retry is a new message", "Write the last message again: osina task say <task> \"<your last message again>\""),
   "launch-check-failed": p(E.refused, "the launch test failed", "See the log: osina project launch view <project>; to repair: osina project launch repair"),
-  "github-app-unconfigured": b(E.refused, "the GitHub app is not set up", "Connect with a key: osina project github set --token --from-file <file>"),
+  "github-app-unconfigured": b(E.refused, "the GitHub app is not set up", `Connect with a key. ${GITHUB_TOKEN_NEXT_EN}`),
   "server-outdated": p(E.refused, "the server is not yet updated to this program version", "Retry later, once the server is updated"),
   "unknown-action": s(E.refused, "the server does not know this action", "Check the name or wait until the server is updated"),
   "untracked-file": s(E.refused, "a key can read only files tracked by git", "Read only files tracked by git"),
@@ -325,7 +326,7 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "acceptance-mode-active": s(E.refused, "acceptance is still being set up; the action is not available", "Finish acceptance first: osina project acceptance view <project>"),
   "acceptance-mode-disabled": s(E.refused, "“Acceptance” is turned off on the server", STAND_OFF),
   "acceptance-mode-off": s(E.refused, "“Acceptance” is turned off on the server", STAND_OFF),
-  "acceptance-no-github": s(E.refused, "this acceptance method needs GitHub access", "Connect GitHub: osina project github set --token --from-file <file>"),
+  "acceptance-no-github": s(E.refused, "this acceptance method needs GitHub access", `Connect GitHub. ${GITHUB_ACCESS_NEXT_EN}`),
   "acceptance-no-successful-check": s(E.refused, "the acceptance method has never passed a check", "Check the method: osina x project acceptance check --project <project>"),
   "acceptance-none-merge-at-gate4": s(E.refused, "acceptance without a check does not combine with merging at Gate 4", "Change “when to merge” or the acceptance method in the browser"),
   "acceptance-not-applicable": s(E.refused, "this project does not need this acceptance step", "osina project view <project>"),
@@ -374,7 +375,7 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "bad-source": s(E.usage, "unknown tracker", "Trackers: linear, jira"),
   "bad-ssh-key": s(E.usage, "the SSH key has the wrong format", "A private key without a passphrase (BEGIN OPENSSH PRIVATE KEY) is needed, as a file"),
   "bad-task-ids": s(E.usage, "invalid list of tasks", "Check the task ids: osina task list"),
-  "bad-token": s(E.usage, "the repository access key has the wrong format", "A GitHub key ghp_… or github_pat_… is needed, as a file"),
+  "bad-token": s(E.usage, "the repository access key has the wrong format", `A GitHub key github_pat_… or ghp_… is needed. ${GITHUB_TOKEN_NEXT_NEUTRAL_EN}`),
   "bad-ttl": s(E.usage, "invalid key lifetime", "A key lifetime is a number of days, no more than allowed"),
   "bad-verdict": s(E.usage, "unknown “Matches / Does not match” mark", "Check the request body"),
   "bad-version-check": s(E.usage, "the version check is set wrong", "Check the request body"),
@@ -441,7 +442,7 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "github-app-webhook-unconfigured": s(E.denied, "receiving GitHub app messages is not set up", "This path receives GitHub messages; the program does not need it"),
   "github-login-cancelled": s(E.refused, "the GitHub sign-in was cancelled", "Start again in the browser"),
   "github-login-misconfigured": s(E.denied, "GitHub sign-in is set up wrong on the server", "Tell the server administrator"),
-  "github-login-unconfigured": s(E.denied, "GitHub sign-in is not set up on the server", "Connect GitHub with a key: osina project github set --token --from-file <file>"),
+  "github-login-unconfigured": s(E.denied, "GitHub sign-in is not set up on the server", `Connect GitHub with a key instead. ${GITHUB_TOKEN_NEXT_NEUTRAL_EN}`),
   "github-unreachable": s(E.unavailable, "GitHub did not answer", LATER),
   "gone": s(E.refused, "the sign-in with this code is over", "Start signing in again: osina login"),
   "impersonation": s(E.human, "keys are not touched while signed in as another person", "Leave “sign in as user” in the browser"),
@@ -452,7 +453,7 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "invalid-jira-email": s(E.usage, "invalid Jira email", "Check --email"),
   "invalid-jira-site": s(E.usage, "invalid Jira site URL", "A URL like https://acme.atlassian.net is needed"),
   "invalid-key-format": s(E.usage, "the tracker key has the wrong format", "Check the key"),
-  "invalid-token-format": s(E.usage, "the GitHub key has the wrong format", "A key ghp_… or github_pat_… is needed, as a file"),
+  "invalid-token-format": s(E.usage, "the GitHub key has the wrong format", `A key github_pat_… or ghp_… is needed. ${GITHUB_TOKEN_NEXT_NEUTRAL_EN}`),
   "json-required": s(E.usage, "a request with a JSON body is needed", "Check the request body"),
   "key-not-found": s(E.notFound, "no such key", "See the keys: osina auth keys"),
   "launch-check-not-found": s(E.notFound, "no launch test with this number", "osina project launch view <project>"),
@@ -467,7 +468,7 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "launch-step-preview-busy": s(E.refused, "the preview is busy with another check", LATER),
   "link-consumed": s(E.usage, "the link was already used", "Ask for a new link in the browser"),
   "link-invalid": s(E.usage, "the link is invalid", "Ask for a new link in the browser"),
-  "login-broken": s(E.unexpected, "the program's sign-in by code broke on the server", "Start signing in again: osina login"),
+  "login-broken": s(E.unexpected, "the program's sign-in broke on the server", "Start signing in again: osina login"),
   "login-busy": s(E.unavailable, "the server is busy with a sign-in", LATER),
   "login-code-unknown": s(E.notFound, "no such sign-in code", "Start signing in again: osina login"),
   "login-gone": s(E.refused, "the sign-in with this code is over", "Start signing in again: osina login"),
@@ -578,11 +579,11 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "tests-no-launch": s(E.refused, "the autotests did not run: the project launch is not set up", "Set up the launch: osina project launch set --command \"<command>\""),
   "tests-pr-absent": s(E.refused, "there is no tests PR", ATTENTION),
   "tests-pr-close-failed": s(E.unavailable, "GitHub did not close the tests PR", LATER),
-  "tests-pr-no-github": s(E.refused, "the tests PR needs GitHub access", "Connect GitHub: osina project github set --token --from-file <file>"),
+  "tests-pr-no-github": s(E.refused, "the tests PR needs GitHub access", `Connect GitHub. ${GITHUB_ACCESS_NEXT_EN}`),
   "tests-program-exists": s(E.refused, "the “Autotests” program already exists", "osina project program list"),
   "tests-secret-absent": s(E.refused, "nothing in the autotests looks like a secret; nothing to confirm", ATTENTION),
   "tests-secret-not-confirmable": s(E.refused, "this cannot be confirmed: it looks like a real secret", BROWSER),
-  "token-rejected": s(E.usage, "GitHub did not accept the key", "Check the key and its access to the repository"),
+  "token-rejected": s(E.usage, "GitHub did not accept the key (expired, revoked, mistyped or without access to the repository)", `Ask for a new key. ${GITHUB_TOKEN_NEXT_NEUTRAL_EN}`),
   "too-large": s(E.usage, "the file or the request is too large", "Make it smaller"),
   "too-many": s(E.usage, "too many values", "Shorten the list"),
   "too-many-attempts": s(E.unavailable, "too many attempts", "Retry in a few minutes"),

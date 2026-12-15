@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.0. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.1. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
@@ -2190,7 +2190,8 @@ osina project create "<name>" [flags]
 
 Key level: work. Human decision: no (a project edit; it approves nothing for the person).  
 Creates a project with this name. With --description, the description too (a project edit, work).  
-With --repo, binds a repository (owner/name): this project edit field raises the level to settings; with a lower key the program refuses before creating the project (exit code 11).  
+With --repo, binds a repository (owner/name): this project edit field raises the level to settings; with a lower key the program refuses before creating the project (exit code 11). --dry-run reports the same level (level; keyLevel and keyEnough by the key level as of the last sign-in or whoami).  
+When the repository is bound but GitHub did not let the system in (no access, e.g. auth-failed), the output says what to ask the person for (next: the project settings link and the GitHub key rights; osina help project github set).  
 With --onboarding, also starts the onboarding conversation (a task in onboarding mode, as the web does when a person creates a project): the system asks about the project and fills in the passport. It is a work action. When onboarding is turned off on the server, the program refuses before creating the project (exit code 3 onboarding-disabled).  
 What next: onboarding, where the system gets to know the project. In the browser it is the project page; from the terminal: osina project passport view, osina project launch set, osina project acceptance view.  
 The project response is not pinned.  
@@ -2859,6 +2860,7 @@ osina project github view [<project>] [flags]
 Key level: read. Human decision: no (view only).  
 The state of all three ways, as in the web (Settings → GitHub access). The response has no key values, only “set” and a date.  
 To connect: osina project github set.  
+Ask the person for a fine-grained GitHub token (github_pat_…) limited to this repository, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin: osina project github set --token --from-file <file> (or --from-file - < file), or the person enters it on the project settings page; never paste it into the chat.  
 
 ```sh
 osina project github view --project super-cats-site
@@ -2884,6 +2886,7 @@ Three ways, as in the web (Settings → GitHub access): a GitHub key (token); an
 The key and the private SSH key go ONLY as a file or via stdin (--from-file): as an argument, exit code 2 secret-as-argument. The output never has them, only “set” and a date.  
 The person installs the GitHub app in the browser: the program prints a link to the project settings (the “Connect GitHub” button) and waits until the installation covers the repository (up to --for, 10 min by default): connected gives exit code 0, time is up gives exit code 12 connect-not-finished (the person did not finish). The browser opens on its own only with a terminal.  
 Choose exactly one way; what is already connected: osina project github view.  
+Ask the person for a fine-grained GitHub token (github_pat_…) limited to this repository, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin: osina project github set --token --from-file <file> (or --from-file - < file), or the person enters it on the project settings page; never paste it into the chat.  
 
 ```sh
 osina project github set --token --from-file ~/.secrets/gh-token --project super-cats-site --json
@@ -3304,7 +3307,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `acceptance-mode-active` | 3 | may change | acceptance is still being set up; the action is not available | Finish acceptance first: osina project acceptance view <project> |
 | `acceptance-mode-disabled` | 3 | may change | “Acceptance” is turned off on the server | Nothing to do: this part is turned off on the server |
 | `acceptance-mode-off` | 3 | may change | “Acceptance” is turned off on the server | Nothing to do: this part is turned off on the server |
-| `acceptance-no-github` | 3 | may change | this acceptance method needs GitHub access | Connect GitHub: osina project github set --token --from-file <file> |
+| `acceptance-no-github` | 3 | may change | this acceptance method needs GitHub access | Connect GitHub. Ask the person for a fine-grained GitHub token (github_pat_…) limited to this repository, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). Or the GitHub app: the person presses “Connect GitHub” on the project settings page. The token goes only as a file or stdin: osina project github set --token --from-file <file> (or --from-file - < file), or the person enters it on the project settings page; never paste it into the chat. |
 | `acceptance-no-successful-check` | 3 | may change | the acceptance method has never passed a check | Check the method: osina x project acceptance check --project <project> |
 | `acceptance-none-merge-at-gate4` | 3 | may change | acceptance without a check does not combine with merging at Gate 4 | Change “when to merge” or the acceptance method in the browser |
 | `acceptance-not-applicable` | 3 | may change | this project does not need this acceptance step | osina project view <project> |
@@ -3372,7 +3375,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `bad-ssh-key` | 2 | may change | the SSH key has the wrong format | A private key without a passphrase (BEGIN OPENSSH PRIVATE KEY) is needed, as a file |
 | `bad-task-ids` | 2 | may change | invalid list of tasks | Check the task ids: osina task list |
 | `bad-test-account` | 2 | may change | the test account fields have the wrong shape | Pass the role, the login and the password file: osina project secret set --account <role> --login <login> --from-file <file> |
-| `bad-token` | 2 | may change | the repository access key has the wrong format | A GitHub key ghp_… or github_pat_… is needed, as a file |
+| `bad-token` | 2 | may change | the repository access key has the wrong format | A GitHub key github_pat_… or ghp_… is needed. Ask the person for a fine-grained GitHub token (github_pat_…) with access to every repository it should cover, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin (--from-file <file>), or the person enters it on the settings page in the browser; never paste it into the chat. |
 | `bad-ttl` | 2 | may change | invalid key lifetime | A key lifetime is a number of days, no more than allowed |
 | `bad-variant` | 2 | may change | unknown option | Fix the call using the help: osina help <command> |
 | `bad-verdict` | 2 | may change | unknown “Matches / Does not match” mark | Check the request body |
@@ -3448,11 +3451,11 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `gate2-set-stale-round` | 15 | may change | the PR set belongs to an earlier round | Read again: osina pr view <task> |
 | `gate3-stale-card` | 15 | may change | the Gate 3 card is outdated | Read again: osina check view <task> |
 | `git-failed` | 1 | may change | git failed | Check that git is installed and the folder is under git |
-| `github-app-unconfigured` | 3 | may change | the GitHub app is not set up | Connect with a key: osina project github set --token --from-file <file> |
+| `github-app-unconfigured` | 3 | may change | the GitHub app is not set up | Connect with a key. Ask the person for a fine-grained GitHub token (github_pat_…) limited to this repository, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin: osina project github set --token --from-file <file> (or --from-file - < file), or the person enters it on the project settings page; never paste it into the chat. |
 | `github-app-webhook-unconfigured` | 13 | may change | receiving GitHub app messages is not set up | This path receives GitHub messages; the program does not need it |
 | `github-login-cancelled` | 3 | may change | the GitHub sign-in was cancelled | Start again in the browser |
 | `github-login-misconfigured` | 13 | may change | GitHub sign-in is set up wrong on the server | Tell the server administrator |
-| `github-login-unconfigured` | 13 | may change | GitHub sign-in is not set up on the server | Connect GitHub with a key: osina project github set --token --from-file <file> |
+| `github-login-unconfigured` | 13 | may change | GitHub sign-in is not set up on the server | Connect GitHub with a key instead. Ask the person for a fine-grained GitHub token (github_pat_…) with access to every repository it should cover, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin (--from-file <file>), or the person enters it on the settings page in the browser; never paste it into the chat. |
 | `github-unreachable` | 5 | may change | GitHub did not answer | Retry later |
 | `gone` | 3 | may change | the sign-in with this code is over | Start signing in again: osina login |
 | `id-mismatch` | 2 | may change | the given id does not belong to the task | Check the id in osina task view <task> |
@@ -3474,7 +3477,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `invalid-project-id` | 2 | may change | invalid project id | Check the id: osina project list |
 | `invalid-state-token` | 2 | may change | --since takes a state token (16 characters 0-9a-f) | Take the expect field of osina task attention <task> or of the last osina task wait <task> |
 | `invalid-task-id` | 2 | may change | invalid task id | Check the id: osina task list |
-| `invalid-token-format` | 2 | may change | the GitHub key has the wrong format | A key ghp_… or github_pat_… is needed, as a file |
+| `invalid-token-format` | 2 | may change | the GitHub key has the wrong format | A key github_pat_… or ghp_… is needed. Ask the person for a fine-grained GitHub token (github_pat_…) with access to every repository it should cover, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin (--from-file <file>), or the person enters it on the settings page in the browser; never paste it into the chat. |
 | `invalid-url` | 2 | may change | invalid server URL | A URL like https://app.osina.ai |
 | `json-required` | 2 | may change | a request with a JSON body is needed | Check the request body |
 | `key-lookup-unavailable` | 5 | may change | the server could not check the key | Retry later |
@@ -3497,7 +3500,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `link-consumed` | 2 | may change | the link was already used | Ask for a new link in the browser |
 | `link-invalid` | 2 | may change | the link is invalid | Ask for a new link in the browser |
 | `login-approved-by-other` | 3 | may change | the sign-in was already allowed by another account | Start signing in again: osina login |
-| `login-broken` | 1 | may change | the program's sign-in by code broke on the server | Start signing in again: osina login |
+| `login-broken` | 1 | may change | the program's sign-in broke on the server | Start signing in again: osina login |
 | `login-busy` | 5 | may change | the server is busy with a sign-in | Retry later |
 | `login-code-invalid` | 3 | may change | the code from the page is mistyped or unknown | Check the code with the person and repeat: osina login --resume --code <code> |
 | `login-code-other-sign-in` | 3 | may change | the code belongs to another sign-in, not the one started on this computer | Start again on this computer: osina login |
@@ -3659,7 +3662,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `tests-no-launch` | 3 | may change | the autotests did not run: the project launch is not set up | Set up the launch: osina project launch set --command "<command>" |
 | `tests-pr-absent` | 3 | may change | there is no tests PR | See what the task needs now: osina task attention <task> |
 | `tests-pr-close-failed` | 5 | may change | GitHub did not close the tests PR | Retry later |
-| `tests-pr-no-github` | 3 | may change | the tests PR needs GitHub access | Connect GitHub: osina project github set --token --from-file <file> |
+| `tests-pr-no-github` | 3 | may change | the tests PR needs GitHub access | Connect GitHub. Ask the person for a fine-grained GitHub token (github_pat_…) limited to this repository, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). Or the GitHub app: the person presses “Connect GitHub” on the project settings page. The token goes only as a file or stdin: osina project github set --token --from-file <file> (or --from-file - < file), or the person enters it on the project settings page; never paste it into the chat. |
 | `tests-program-exists` | 3 | may change | the “Autotests” program already exists | osina project program list |
 | `tests-secret-absent` | 3 | may change | nothing in the autotests looks like a secret; nothing to confirm | See what the task needs now: osina task attention <task> |
 | `tests-secret-not-confirmable` | 3 | may change | this cannot be confirmed: it looks like a real secret | This is done in the browser: call the person |
@@ -3667,7 +3670,7 @@ All `error.code` values (464) are the same for the server and the program: Latin
 | `token-as-argument` | 2 | may change | the key was passed as an argument | Pass the key via stdin: osina login --with-token < file |
 | `token-file-insecure` | 13 | may change | the key file is readable by others; the key was not read | Close the file to others (chmod 600 <file>) and tell the person |
 | `token-malformed` | 2 | may change | the key has the wrong format | Check the key: it starts with osk_ |
-| `token-rejected` | 2 | may change | GitHub did not accept the key | Check the key and its access to the repository |
+| `token-rejected` | 2 | may change | GitHub did not accept the key (expired, revoked, mistyped or without access to the repository) | Ask for a new key. Ask the person for a fine-grained GitHub token (github_pat_…) with access to every repository it should cover, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Checks — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin (--from-file <file>), or the person enters it on the settings page in the browser; never paste it into the chat. |
 | `token-server-mismatch` | 4 | may change | the saved key was issued for another server | Sign in to this server: osina login --url <url> |
 | `token-stdin-required` | 2 | may change | the key is accepted only via stdin | osina login --with-token < file |
 | `too-large` | 2 | may change | the file or the request is too large | Make it smaller |

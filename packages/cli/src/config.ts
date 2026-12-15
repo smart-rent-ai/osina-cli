@@ -320,7 +320,7 @@ export const requireToken = async (io: Io): Promise<FoundToken> => {
     code: "key-required",
     exit: EXIT.auth,
     message: "No access key found",
-    next: "Sign in: osina login (sign-in by code in the browser), or pass the key in the OSINA_TOKEN variable",
+    next: "Sign in: osina login (press “Allow” in the browser), or pass the key in the OSINA_TOKEN variable",
   })
 }
 

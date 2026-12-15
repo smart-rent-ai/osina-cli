@@ -1,6 +1,6 @@
 /** Точка входа без побочных эффектов: разобрать аргументы, выполнить команду, вернуть код завершения. */
 import { COMMON_FLAGS, findCommand, flagBool, parseCommandArgs, type Command, type FlagSpec } from "./command.js"
-import { readConfig } from "./config.js"
+import { cachedKeyFor, findToken, readConfig } from "./config.js"
 import { CliError, EXIT, usageError } from "./errors.js"
 import { generatedCommand, keyActions } from "./generated.js"
 import { commandHelp, groupHelp, HELP_TOPICS, suggestCommands, topHelp } from "./help.js"
@@ -177,7 +177,11 @@ export const run = async (rawArgv: readonly string[], io: Io): Promise<number> =
     if (flagBool(values, "dry-run") && found.command.supportsDryRun !== true) {
       // Изменяющая команда без своего пробного запуска — общий: что ушло бы,
       // уровень, обратимость, какие флаги потребует настоящий (оценка 3, п. 10).
-      const plan = genericDryRun(found.command, values)
+      // Уровень сохранённого ключа (прошлый `whoami`/вход) — без сети: пробный
+      // запуск скажет, откажет ли настоящий кодом 11 (живой проход 15.12).
+      const token = await findToken(io).catch(() => null)
+      const keyLevel = token === null ? null : (cachedKeyFor(await readConfig(io), token.token)?.level ?? null)
+      const plan = genericDryRun(found.command, values, keyLevel)
       if (plan !== null) {
         if (out.json) out.jsonOk(plan, false)
         else out.data(dryRunText(plan))

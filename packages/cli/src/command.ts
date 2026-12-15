@@ -62,6 +62,13 @@ export interface Command {
    * `dry-run-unsupported` ещё до запуска (проверка — одна, в `run.ts`).
    */
   readonly supportsDryRun?: boolean
+  /**
+   * Запросы, которые по этим флагам отправит настоящий запуск, с телами — для
+   * общего пробного запуска (`dry-run.ts`): поля тела поднимают уровень
+   * (`--repo` у `project create` требует «настроек»; живой проход 15.12).
+   * Нет — действия команды с пустым телом, отправится одно из них.
+   */
+  readonly dryRunRequests?: (values: FlagValues) => readonly { readonly action: string; readonly body: unknown }[]
   /** Примеры вызова (каждый разбирается программой — проверяет тест). */
   readonly examples: readonly string[]
   readonly run: (ctx: Ctx) => Promise<ExitCode>

@@ -20,8 +20,8 @@
  */
 import { readFile, stat } from "node:fs/promises"
 import { basename, extname } from "node:path"
-import { acceptanceSectionChanged, CLI_RESPONSE_CHECKS, cliCanConfigure, cliLevelFromStored, cliNoEn, cliRowByName, cliTitleEn, type CliKeyRoute, type CliLevel } from "@self/shared"
-import { flagBool, flagList, flagString, parseDuration, type Command, type Ctx, type FlagSpec } from "./command.js"
+import { acceptanceSectionChanged, CLI_RESPONSE_CHECKS, cliCanConfigure, cliLevelFromStored, cliNoEn, cliRowByName, cliTitleEn, GITHUB_TOKEN_HANDOVER_EN, GITHUB_TOKEN_KINDS_EN, type CliKeyRoute, type CliLevel } from "@self/shared"
+import { flagBool, flagList, flagString, parseDuration, type Command, type Ctx, type FlagSpec, type FlagValues } from "./command.js"
 import { isRecord, stableUrl } from "./contract.js"
 import { CliError, EXIT, usageError, type ExitCode } from "./errors.js"
 import type { HttpResponse } from "./http.js"
@@ -241,6 +241,65 @@ const webUrlOf = async (sess: Session, projectId: string): Promise<string> => st
  */
 export const ONBOARDING_TASK_BODY = { title: "Project onboarding", mode: "onboarding" } as const
 
+/**
+ * Причины отказа доступа (`githubAccess.code` — перечень отказа публикации),
+ * которые лечит ключ или приложение: тут уместно назвать права ключа.
+ */
+const GITHUB_TOKEN_REASONS: ReadonlySet<string> = new Set([
+  "permission-denied",
+  "auth-failed",
+  "repo-not-found",
+  "pr-permission-denied",
+  "pr-needs-token",
+  "app-token-rejected",
+  "app-suspended",
+  "app-workflows-missing",
+  "app-shadowed-by-key",
+  "login-revoked",
+])
+
+/**
+ * Репозиторий привязан, но заглянуть в него не вышло (`githubAccess` ответа
+ * `project.set`): что делать — по причине (живой проход 15.12: агент видел
+ * «auth-failed» и не знал, какие права назвать). Ключ просить — только когда
+ * беда в ключе; защищённая ветка — правила репозитория; сеть — позже; прочее
+ * (ключ не читается на сервере, неизвестное) — на стороне сервера, не новым
+ * ключом. Приложение GitHub предлагается, только если оно есть на сервере.
+ */
+export const githubAccessNext = (projectId: string, code: string, web: string, app: boolean): string => {
+  const view = `osina project github view --project ${projectId}`
+  if (code === "network" || code === "app-token-unavailable") return `GitHub did not answer; check the access later: ${view}`
+  if (code === "branch-protected") return `Not a key problem: the repository's branch rules (a protected branch) refused the push. Tell the person: they relax the branch protection on GitHub for the system's branches; then check: ${view}`
+  if (!GITHUB_TOKEN_REASONS.has(code)) return `Not a problem of the person's key: the server could not use the GitHub access (${code}). Check later: ${view}; if it stays so, tell the person`
+  return [
+    `Connect GitHub for this project${web === "" ? "" : ` (settings: ${web}?tab=settings)`}.`,
+    GITHUB_TOKEN_KINDS_EN,
+    ...(app ? [`Or the GitHub app: osina project github set --app --project ${projectId}.`] : []),
+    GITHUB_TOKEN_HANDOVER_EN.replace("--token --from-file <file>", `--token --from-file <file> --project ${projectId}`),
+  ].join(" ")
+}
+
+/** Строки текста и поле `next` для `githubAccess` ответа; `null` — доступ есть. */
+const githubAccessOf = async (sess: Session, projectId: string, res: Rec, web: string): Promise<{ readonly code: string; readonly next: string } | null> => {
+  if (!isRecord(res.githubAccess)) return null
+  const code = str(res.githubAccess.code)
+  const app = GITHUB_TOKEN_REASONS.has(code) && obj((await call(sess, "config", {}).catch(() => null))?.body).githubApp === true
+  return { code, next: githubAccessNext(projectId, code, web, app) }
+}
+
+/** Адрес проекта нужен тексту всегда, `--json` — только для подсказки о доступе к GitHub: читается один раз. */
+const webIfNeeded = (ctx: Ctx, sess: Session, projectId: string, res: Rec): Promise<string> =>
+  !ctx.out.json || isRecord(res.githubAccess) ? webUrlOf(sess, projectId).catch(() => "") : Promise.resolve("")
+
+/** `--repo` у `project create`: owner/name (или file:/// для проверки); иначе код 2 — и в пробном запуске. */
+const createRepoFlag = (values: FlagValues): string | undefined => {
+  const repo = flagString(values, "repo")?.trim()
+  if (repo !== undefined && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) && !repo.startsWith("file:///")) {
+    throw usageError(`--repo is a GitHub repository owner/name, not ${JSON.stringify(repo)}`, "project create", "bad-repository")
+  }
+  return repo
+}
+
 /** Онбординг выключен на сервере: до создания проекта (`null`) или после. */
 export const onboardingOff = (projectId: string | null): CliError =>
   new CliError({
@@ -288,20 +347,28 @@ const projectCreate: Command = {
     [
       levelLines("project.create"),
       "Creates a project with this name. With --description, the description too (a project edit, work).",
-      "With --repo, binds a repository (owner/name): this project edit field raises the level to settings; with a lower key the program refuses before creating the project (exit code 11).",
+      "With --repo, binds a repository (owner/name): this project edit field raises the level to settings; with a lower key the program refuses before creating the project (exit code 11). --dry-run reports the same level (level; keyLevel and keyEnough by the key level as of the last sign-in or whoami).",
+      "When the repository is bound but GitHub did not let the system in (no access, e.g. auth-failed), the output says what to ask the person for (next: the project settings link and the GitHub key rights; osina help project github set).",
       "With --onboarding, also starts the onboarding conversation (a task in onboarding mode, as the web does when a person creates a project): the system asks about the project and fills in the passport. It is a work action. When onboarding is turned off on the server, the program refuses before creating the project (exit code 3 onboarding-disabled).",
       "What next: onboarding, where the system gets to know the project. In the browser it is the project page; from the terminal: osina project passport view, osina project launch set, osina project acceptance view.",
       "Requests: POST /api/cli/v1/project.create {name}; with --onboarding first GET config, then POST task.create {title, mode: onboarding}. The project response is not pinned.",
     ].join("\n"),
   examples: ['osina project create "super-cats-site" --description "Shelter site"', 'osina project create "super-cats-site" --onboarding', 'osina project create "super-cats-site" --repo acme/super-cats-site --json'],
+  // Пробный запуск — те же запросы, что у настоящего: --repo поднимает уровень до «настроек».
+  dryRunRequests: (values) => {
+    const description = flagString(values, "description")
+    const repo = createRepoFlag(values)
+    return [
+      { action: "project.create", body: { name: "" } },
+      ...(description === undefined && repo === undefined ? [] : [{ action: "project.set", body: { ...(description === undefined ? {} : { description }), ...(repo === undefined ? {} : { githubRepo: repo }) } }]),
+      ...(flagBool(values, "onboarding") ? [{ action: "task.create", body: ONBOARDING_TASK_BODY }] : []),
+    ]
+  },
   run: async (ctx) => {
     const name = (ctx.positionals[0] ?? "").trim()
     if (name === "") throw usageError('A name is required: osina project create "<name>"', "project create", "name-required")
     const description = flagString(ctx.values, "description")
-    const repo = flagString(ctx.values, "repo")?.trim()
-    if (repo !== undefined && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(repo) && !repo.startsWith("file:///")) {
-      throw usageError(`--repo is a GitHub repository owner/name, not ${JSON.stringify(repo)}`, "project create", "bad-repository")
-    }
+    const repo = createRepoFlag(ctx.values)
     const onboarding = flagBool(ctx.values, "onboarding")
     const sess = await openSession(ctx)
     early(sess, "project.create")
@@ -329,12 +396,14 @@ const projectCreate: Command = {
       }
     }
     const conversation = onboarding ? await startOnboarding(sess, id, name) : null
-    if (ctx.out.json) return jsonBody(ctx, conversation === null ? result : { ...result, onboarding: conversation })
-    const web = await webUrlOf(sess, id).catch(() => "")
+    const web = await webIfNeeded(ctx, sess, id, result)
+    const access = await githubAccessOf(sess, id, result, web)
+    if (ctx.out.json) return jsonBody(ctx, { ...result, ...(conversation === null ? {} : { onboarding: conversation }), ...(access === null ? {} : { next: access.next }) })
     ctx.out.data(
       [
         `Project “${foreignInline(name)}” created: ${id}`,
-        ...(repo === undefined ? [] : [`Repository: ${dash(result.githubRepo)}${isRecord(result.githubAccess) ? `; no access (${str(result.githubAccess.code)}): osina project github set` : ""}`]),
+        ...(repo === undefined ? [] : [`Repository: ${dash(result.githubRepo)}${access === null ? "" : `; no access (${access.code})`}`]),
+        ...(access === null ? [] : [`Next: ${access.next}`]),
         ...(conversation === null
           ? [
               "Next is onboarding: the system gets to know the project (passport, launch command, acceptance method).",
@@ -352,6 +421,20 @@ const projectCreate: Command = {
     )
     return EXIT.ok
   },
+}
+
+/** Тело `project.set` по флагам `project set`. */
+const projectSetBody = (values: FlagValues): Record<string, unknown> => {
+  const body: Record<string, unknown> = {}
+  const name = flagString(values, "name")
+  if (name !== undefined) body.name = name
+  const description = flagString(values, "description")
+  if (description !== undefined) body.description = description
+  const repo = flagString(values, "repo")
+  if (repo !== undefined) body.githubRepo = repo.trim()
+  const agent = flagString(values, "default-agent")
+  if (agent !== undefined) body.defaultAgentId = agent
+  return body
 }
 
 const projectEdit: Command = {
@@ -374,28 +457,24 @@ const projectEdit: Command = {
       "Request: PATCH /api/cli/v1/project.set?project=… The response is not pinned.",
     ].join("\n"),
   examples: ['osina project set super-cats-site --description "A cat shelter site"', "osina project set --project super-cats-site --repo acme/super-cats-site --json"],
+  // Пробный запуск — с тем же телом: --repo и --default-agent поднимают уровень до «настроек».
+  dryRunRequests: (values) => [{ action: "project.set", body: projectSetBody(values) }],
   run: async (ctx) => {
-    const body: Record<string, unknown> = {}
-    const name = flagString(ctx.values, "name")
-    if (name !== undefined) body.name = name
-    const description = flagString(ctx.values, "description")
-    if (description !== undefined) body.description = description
-    const repo = flagString(ctx.values, "repo")
-    if (repo !== undefined) body.githubRepo = repo.trim()
-    const agent = flagString(ctx.values, "default-agent")
-    if (agent !== undefined) body.defaultAgentId = agent
+    const body = projectSetBody(ctx.values)
     if (Object.keys(body).length === 0) throw usageError("Nothing to change: --name, --description, --repo or --default-agent", "project set", "nothing-to-update")
     const sess = await openSession(ctx)
     const id = await project(ctx, sess, ctx.positionals[0])
     early(sess, "project.set", body)
     const res = obj((await call(sess, "project.set", { project: id }, { body })).body)
-    if (ctx.out.json) return jsonBody(ctx, res)
+    const access = await githubAccessOf(sess, id, res, isRecord(res.githubAccess) ? await webUrlOf(sess, id).catch(() => "") : "")
+    if (ctx.out.json) return jsonBody(ctx, access === null ? res : { ...res, next: access.next })
     ctx.out.data(
       [
         `Project ${short(id)} changed.`,
         `Name: ${FOREIGN_MARK}${foreignInline(str(res.name))}`,
         ...(str(res.description) === "" ? [] : [`Description: ${FOREIGN_MARK}${foreignInline(str(res.description))}`]),
-        `Repository: ${dash(res.githubRepo)}${isRecord(res.githubAccess) ? `; no access (${str(res.githubAccess.code)}): osina project github set` : ""}`,
+        `Repository: ${dash(res.githubRepo)}${access === null ? "" : `; no access (${access.code})`}`,
+        ...(access === null ? [] : [`Next: ${access.next}`]),
       ].join("\n"),
     )
     return EXIT.ok
@@ -1815,6 +1894,7 @@ const githubView: Command = {
       levelLines("project.github.token-view"),
       "The state of all three ways, as in the web (Settings → GitHub access). The response has no key values, only “set” and a date.",
       "To connect: osina project github set.",
+      `${GITHUB_TOKEN_KINDS_EN} ${GITHUB_TOKEN_HANDOVER_EN}`,
     ].join("\n"),
   examples: ["osina project github view --project super-cats-site"],
   run: async (ctx) => {
@@ -1860,6 +1940,7 @@ const connectGithub: Command = {
       "The key and the private SSH key go ONLY as a file or via stdin (--from-file): as an argument, exit code 2 secret-as-argument. The output never has them, only “set” and a date.",
       "The person installs the GitHub app in the browser: the program prints a link to the project settings (the “Connect GitHub” button) and waits until the installation covers the repository (up to --for, 10 min by default): connected gives exit code 0, time is up gives exit code 12 connect-not-finished (the person did not finish). The browser opens on its own only with a terminal.",
       "Choose exactly one way; what is already connected: osina project github view.",
+      `${GITHUB_TOKEN_KINDS_EN} ${GITHUB_TOKEN_HANDOVER_EN}`,
     ].join("\n"),
   examples: [
     "osina project github set --token --from-file ~/.secrets/gh-token --project super-cats-site --json",

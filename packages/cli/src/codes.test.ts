@@ -5,11 +5,12 @@
  */
 import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join } from "node:path"
-import { CLI_ERROR_CODES, CLI_EXIT, CLI_EXIT_MEANING, cliErrorCodeKnown, cliNormalizeErrorCode } from "@self/shared"
-import { IN_MONOREPO } from "./test-helpers.js"
+import { CLI_ERROR_CODES, CLI_EXIT, CLI_EXIT_MEANING, cliErrorCodeKnown, cliNormalizeErrorCode, githubFineGrainedPermissionsText } from "@self/shared"
+import { fakeIo, IN_MONOREPO, osina, parseJsonLine, tempConfigDir } from "./test-helpers.js"
 import { describe, expect, it } from "vitest"
 import { refusalFromResponse } from "./contract.js"
 import { EXIT } from "./errors.js"
+import { LOGIN_EXPIRED } from "./login-code.js"
 
 const dir = new URL(".", import.meta.url)
 const sources = readdirSync(dir)
@@ -184,5 +185,42 @@ describe("коды завершения — каждому одна реакци
     expect(e.details).toMatchObject({ requiredLevel: "settings+decisions", keyLevel: "work" })
     expect(e.details).not.toHaveProperty("needed")
     expect(e.details).not.toHaveProperty("have")
+  })
+})
+
+describe("тексты без доступа к GitHub и входа (живой проход 15.12)", () => {
+  it("отказы «нет доступа к GitHub» называют права ключа и как его передать — из одного перечня shared", () => {
+    for (const code of ["acceptance-no-github", "tests-pr-no-github", "github-app-unconfigured", "token-rejected", "github-login-unconfigured", "bad-token", "invalid-token-format"]) {
+      const next = CLI_ERROR_CODES[code]?.next ?? ""
+      expect(next, code).toContain(githubFineGrainedPermissionsText(true))
+      expect(next, code).toContain("never paste it into the chat")
+    }
+    // Отказы проекта — «этот репозиторий» и команда проекта.
+    for (const code of ["acceptance-no-github", "tests-pr-no-github", "github-app-unconfigured"]) {
+      const next = CLI_ERROR_CODES[code]?.next ?? ""
+      expect(next, code).toContain("limited to this repository")
+      expect(next, code).toContain("osina project github set --token --from-file <file>")
+    }
+    // Коды ключа приходят и от личного ключа, и от входа через GitHub: без проекта и «этого репозитория».
+    for (const code of ["token-rejected", "github-login-unconfigured", "bad-token", "invalid-token-format"]) {
+      const next = CLI_ERROR_CODES[code]?.next ?? ""
+      expect(next, code).not.toContain("this repository")
+      expect(next, code).not.toContain("osina project")
+      expect(next, code).toContain("every repository it should cover")
+    }
+    expect(githubFineGrainedPermissionsText()).toBe(
+      "Contents — Read and write; Pull requests — Read and write; Workflows — Read and write; Actions, Commit statuses, Checks — Read-only; Metadata — Read-only",
+    )
+  })
+
+  it("вход без кода (0.14.0): программа без ключа зовёт нажать «Allow», а не переносить код", async () => {
+    const r = await osina(["whoami", "--json"], fakeIo({ env: { OSINA_CONFIG_DIR: await tempConfigDir(), OSINA_URL: "http://127.0.0.1:9" } }))
+    expect(r.code).toBe(EXIT.auth)
+    expect(parseJsonLine(r.out)).toMatchObject({ ok: false, error: { code: "key-required", next: "Sign in: osina login (press “Allow” in the browser), or pass the key in the OSINA_TOKEN variable" } })
+  })
+
+  it("вход без кода (0.14.0): key-required и login-expired не говорят о коде", () => {
+    expect(LOGIN_EXPIRED().message).toBe("The sign-in expired: “Allow” was not pressed within 10 minutes")
+    for (const t of [LOGIN_EXPIRED().message, LOGIN_EXPIRED().next ?? "", CLI_ERROR_CODES["key-required"]?.next ?? "", CLI_ERROR_CODES["login-broken"]?.meaning ?? ""]) expect(t).not.toMatch(/\bcode\b/)
   })
 })

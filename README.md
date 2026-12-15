@@ -50,7 +50,7 @@ git clone https://github.com/smart-rent-ai/osina-cli && cd osina-cli
 
 `verify.sh` downloads the program from `app.osina.ai`, rebuilds it from this
 checkout with the same release time and compares the bytes. Each commit in this
-repository says which version and build it produces (`osina 0.14.0, build
+repository says which version and build it produces (`osina 0.14.1, build
 …`); if the server runs another build, the script tells you which commit to
 check out.
 

@@ -78,6 +78,8 @@ const SHARED_FILES = [
   "cli-surface-en.ts",
   // Английский словарь служебных записей ленты: его фразы сервер отдаёт ключу (живой проход 10.12, Д4).
   "feed-notes-en.ts",
+  // Какой ключ GitHub просить у человека: перечень прав для программы и таблицы кодов (живой проход 15.12).
+  "github-token-rights.ts",
 ]
 
 const offenders = (label: string, file: string): string[] =>
