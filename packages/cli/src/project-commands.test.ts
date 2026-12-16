@@ -189,7 +189,7 @@ describe("project create / edit / delete (С7)", () => {
     expect(h.code).toBe(EXIT.ok)
     expect(h.out).toContain("no access (auth-failed)")
     expect(h.out).toContain(`${WEB}/projects/${PID}?tab=settings`)
-    for (const right of ["github_pat_", "Contents — Read and write", "Pull requests — Read and write", "Workflows — Read and write", "Actions, Commit statuses, Checks — Read-only", "Metadata — Read-only", "ghp_", "repo scope", `osina project github set --token --from-file <file> --project ${PID}`, "never paste it into the chat"]) {
+    for (const right of ["github_pat_", "Contents — Read and write", "Pull requests — Read and write", "Workflows — Read and write", "Actions, Commit statuses, Deployments — Read-only", "Metadata — Read-only", "ghp_", "repo scope", `osina project github set --token --from-file <file> --project ${PID}`, "never paste it into the chat"]) {
       expect(h.out, right).toContain(right)
     }
     const j = await osina(["project", "create", "x", "--repo", "acme/x", "--json"], io())

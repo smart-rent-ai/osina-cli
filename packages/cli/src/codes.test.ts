@@ -209,7 +209,7 @@ describe("тексты без доступа к GitHub и входа (живой
       expect(next, code).toContain("every repository it should cover")
     }
     expect(githubFineGrainedPermissionsText()).toBe(
-      "Contents — Read and write; Pull requests — Read and write; Workflows — Read and write; Actions, Commit statuses, Checks — Read-only; Metadata — Read-only",
+      "Contents — Read and write; Pull requests — Read and write; Workflows — Read and write; Actions, Commit statuses, Deployments — Read-only; Metadata — Read-only",
     )
   })
 

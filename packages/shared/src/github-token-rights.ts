@@ -16,17 +16,39 @@
 export interface GithubTokenPermission {
   readonly names: readonly string[]
   readonly access: "Read and write" | "Read-only"
+  /** Имена параметров ссылки-заготовки GitHub (`contents=write`), по одному на название. */
+  readonly params: readonly string[]
   /** Пояснение по-английски (для программы `osina`); `null` — без пояснения. */
   readonly whyEn: string | null
 }
 
 export const GITHUB_FINE_GRAINED_PERMISSIONS: readonly GithubTokenPermission[] = [
-  { names: ["Contents"], access: "Read and write", whyEn: null },
-  { names: ["Pull requests"], access: "Read and write", whyEn: null },
-  { names: ["Workflows"], access: "Read and write", whyEn: "otherwise GitHub rejects pushing branches that touch .github/workflows" },
-  { names: ["Actions", "Commit statuses", "Checks"], access: "Read-only", whyEn: null },
-  { names: ["Metadata"], access: "Read-only", whyEn: "automatic" },
+  { names: ["Contents"], access: "Read and write", params: ["contents"], whyEn: null },
+  { names: ["Pull requests"], access: "Read and write", params: ["pull_requests"], whyEn: null },
+  { names: ["Workflows"], access: "Read and write", params: ["workflows"], whyEn: "otherwise GitHub rejects pushing branches that touch .github/workflows" },
+  // «Checks» у тонкого ключа нет (живой проход 16.12): итоги проверок он читает через Actions и Commit statuses.
+  { names: ["Actions", "Commit statuses", "Deployments"], access: "Read-only", params: ["actions", "statuses", "deployments"], whyEn: null },
+  { names: ["Metadata"], access: "Read-only", params: ["metadata"], whyEn: "automatic" },
 ]
+
+/**
+ * Ссылка на форму GitHub «новый тонкий ключ» с уже выбранными правами,
+ * владельцем и сроком (заготовки GitHub: settings/personal-access-tokens/new
+ * ?name=…&target_name=…&contents=write…). Сам репозиторий GitHub по ссылке не
+ * выбирает — человек отмечает его в форме («Only select repositories»).
+ * `repo` — «владелец/имя»; `null` — без владельца (ключ на свой аккаунт).
+ */
+export const githubFineGrainedTokenUrl = (repo: string | null, expiresInDays = 90): string => {
+  const owner = repo !== null && repo.includes("/") ? repo.split("/")[0] : null
+  const name = (repo !== null ? `Osina ${repo.split("/").pop()}` : "Osina").slice(0, 40)
+  const q = new URLSearchParams({ name, description: repo !== null ? `Osina: access to ${repo}` : "Osina" })
+  if (owner) q.set("target_name", owner)
+  q.set("expires_in", String(expiresInDays))
+  for (const p of GITHUB_FINE_GRAINED_PERMISSIONS) {
+    for (const param of p.params) q.set(param, p.access === "Read and write" ? "write" : "read")
+  }
+  return `https://github.com/settings/personal-access-tokens/new?${q.toString()}`
+}
 
 /** «Contents — Read and write; …; Metadata — Read-only» — без пояснений (для экрана). */
 export const githubFineGrainedPermissionsText = (withWhy = false): string =>
@@ -35,6 +57,7 @@ export const githubFineGrainedPermissionsText = (withWhy = false): string =>
 /** Какой ключ просить: тонкий с перечнем или классический (для агента, по-английски). */
 export const GITHUB_TOKEN_KINDS_EN =
   `Ask the person for a fine-grained GitHub token (github_pat_…) limited to this repository, Repository permissions: ${githubFineGrainedPermissionsText(true)}. ` +
+  "The “Create the key on GitHub” button on the project settings page opens GitHub's form with these permissions already chosen; the person only selects the repository. " +
   "Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories)."
 
 /** Третий путь — приложение GitHub: ставит человек в браузере. */
