@@ -177,6 +177,17 @@ describe("исходы", () => {
     expect(a).toMatchObject({ kind: "decision", requiredLevel: "decisions", who: "human-decision", refs: { resolutionId: "cr1" } })
   })
 
+  it("спор первой публикации без карточки (живой проход 16.12) — decision task.conflict.to-developer, а не «неизвестное ожидание»", () => {
+    const pc = { resolutionId: "cr9", files: "aqa-title.test.js" }
+    const a = cliAttentionOf(facts({ mode: "task", run: idleRun({ status: "done" }), publishConflict: pc }), "decisions", WEB)
+    expect(a).toMatchObject({ kind: "decision", requiredLevel: "decisions", who: "human-decision", refs: { resolutionId: "cr9" } })
+    expect(a.summary).toContain("aqa-title.test.js")
+    expect(bare(a)).toEqual([`osina task conflict to-developer ${TASK} "<instruction>"`])
+    // Идёт стадия — сначала дождаться её.
+    const live = cliAttentionOf(facts({ mode: "task", publishConflict: pc }), "decisions", WEB)
+    expect(live.kind).toBe("working")
+  })
+
   it("гейт при идущей работе (стадия жива) — working, карточка в alsoWaiting", () => {
     const a = cliAttentionOf(facts({ openCards: [card("gate-request", 43, { gateNo: 2, prId: "p" })] }), "decisions", WEB)
     expect(a.kind).toBe("working")

@@ -349,6 +349,14 @@ export interface CliAttentionFacts {
    */
   readonly failedCheck?: CliFailedCheck | null
   /**
+   * Спор публикации (живой проход 16.12): первая публикация круга упёрлась в
+   * конфликт с основной веткой, PR не открыт, строка спора ждёт человека, а
+   * карточки `conflict-request` нет — в вебе это шаг «Поручить Разработчику
+   * разрешить конфликт». `files` — уже сложенный список файлов. `null`/нет
+   * поля — спора нет.
+   */
+  readonly publishConflict?: { readonly resolutionId: string; readonly files: string } | null
+  /**
    * Покрытие критериев автотестами при открытой карточке Гейта 4 (живой проход
    * r20, E2; веб — карточка покрытия `coverageCardOf`): сколько покрыто из
    * скольких и сколько непокрытых ещё без решения человека («оставить как
@@ -1776,6 +1784,20 @@ const outcomeOf = (f: CliAttentionFacts, blocking: readonly CliAttentionCard[]):
   const gate4WhileLive = (c: CliAttentionCard): boolean => live && c.messageKind === "gate-request" && gateNoOf(c.payload) === 4
   const first = blocking.find((c) => (run.liveStage === null && !gate4WhileLive(c)) || holdsStage(c))
   if (first !== undefined) return cardOutcome(first, f)
+  // Спор публикации без карточки: PR не открыт, монитор публикацию не
+  // повторяет, пока человек не решит (живой проход 16.12) — ждать нечего.
+  const pubConflict = f.publishConflict ?? null
+  if (pubConflict !== null && run.liveStage === null && !live) {
+    return {
+      kind: "decision",
+      action: "task.conflict.to-developer",
+      refs: { resolutionId: pubConflict.resolutionId },
+      summary: `The PR is not published: files conflict with the main branch (${pubConflict.files}); hand the conflict to the Developer — they merge the fresh main branch and the PR opens on its own`,
+      read: [`osina task log ${t}`],
+      decide: [d("task.conflict.to-developer", `osina task conflict to-developer ${t} "<instruction>"`)],
+      since: run.createdAt,
+    }
+  }
   if (f.humanReview && run.liveStage === null) {
     return {
       kind: "decision",

@@ -58,6 +58,18 @@ describe("HTTP-клиент", () => {
     expect(e.details).toMatchObject({ action: "task.list", problems: ["x"] })
   })
 
+  it("409 revert-blocked — спорные файлы и задачи в details, причина сервера в server.detail (живой проход 16.12)", async () => {
+    const blockers = [{ taskId: null, title: "B", sha: "abc", files: ["items.js"] }]
+    server = await startServer((_req, res) =>
+      json(res, 409, { code: "revert_blocked", paths: ["items.js"], blockers, detail: "The revert conflicts in items.js" }),
+    )
+    const e = await caught(client(server.url).send({ method: "POST", path: "/api/tasks/t1/revert", token: TOKEN, body: {} }))
+    expect(e.exit).toBe(EXIT.refused)
+    expect(e.next).toContain("--dry-run")
+    expect(e.details).toMatchObject({ paths: ["items.js"], blockers })
+    expect(JSON.stringify(e.server)).toContain("The revert conflicts in items.js")
+  })
+
   it("426 cli-outdated — код 7 и подсказка osina update", async () => {
     server = await startServer((_req, res) =>
       json(res, 426, { error: "cli-outdated", code: "cli-outdated", message: "устарела", next: "Обновите программу: osina update", minimum: "9.0.0" }),

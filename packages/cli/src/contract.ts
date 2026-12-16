@@ -322,7 +322,7 @@ const defaultNext = (exit: ExitCode): string => {
 }
 
 /** Поля отказа сервера, которые программа кладёт в `error.details` как есть. */
-const DETAIL_FIELDS = ["param", "expected", "action", "problems", "minimum", "reason", "limit", "retryAfter", "missing"] as const
+const DETAIL_FIELDS = ["param", "expected", "action", "problems", "minimum", "reason", "limit", "retryAfter", "missing", "paths", "blockers"] as const
 
 /** Машинный код: строка из латиницы, цифр, `_ . -`, без пробелов. */
 const CODE_RE = /^[a-z][a-z0-9_.-]*$/

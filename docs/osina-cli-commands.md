@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.4. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.5. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
@@ -3270,7 +3270,7 @@ osina admin audit --json --before 1200
 
 ## Error codes
 
-All `error.code` values (466) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
+All `error.code` values (467) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
 
 | `error.code` | Exit code | Stable | Meaning | What to do |
 |---|---|---|---|---|
@@ -3602,6 +3602,7 @@ All `error.code` values (466) are the same for the server and the program: Latin
 | `project-not-found` | 9 | may change | no such project | Check the project: osina project list |
 | `project-quota` | 2 | may change | the project attachment space is used up | Delete unneeded attachments in the browser |
 | `project-required` | 2 | may change | no project given | Pass --project, set OSINA_PROJECT or run osina link |
+| `publish-conflict-pending` | 3 | may change | the publication is held by a conflict with the main branch; retrying does not help until the conflict is handed to the Developer | Hand the conflict to the Developer: osina task conflict to-developer <task> "<instruction>" --expect <state-token> (the token is in osina task attention <task>) |
 | `publish-not-retryable` | 3 | may change | nothing to publish: retrying the publication is not needed | See what the task needs now: osina task attention <task> |
 | `pull-request-not-found` | 9 | may change | no such PR | Check the PR: osina pr view <task> |
 | `qa-seeds-already-decided` | 3 | may change | the check data question is already answered | See what the task needs now: osina task attention <task> |
@@ -3618,7 +3619,7 @@ All `error.code` values (466) are the same for the server and the program: Latin
 | `retry-not-yet` | 3 | may change | the triage advises retrying later | Retry later: osina failure retry <task> |
 | `revert-absent` | 3 | may change | there is no revert | See what the task needs now: osina task attention <task> |
 | `revert-base-unreachable` | 5 | may change | GitHub did not answer during the revert | Retry later |
-| `revert-blocked` | 3 | may change | a revert is not possible now | See what the task needs now: osina task attention <task> |
+| `revert-blocked` | 3 | may change | a revert is not possible now: later merges changed the same lines (the files are in error.details.paths, the tasks in error.details.blockers) | See the conflict: osina task revert <task> --dry-run |
 | `revert-busy` | 3 | may change | a revert is already running | Wait: osina task wait <task> |
 | `revert-cancel-unreachable` | 5 | may change | GitHub did not answer while cancelling the revert | Retry later |
 | `revert-not-partial` | 3 | may change | the revert did not stop halfway | See what the task needs now: osina task attention <task> |
