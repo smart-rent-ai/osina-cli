@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.3. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.4. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
@@ -2807,7 +2807,7 @@ osina project code ls --task 3f9a1c07-0000-4000-8000-000000000001 --json
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
 | `--raw` | As is, without the “│ ” mark (to a file or a pipe it is always as is) |
-| `--task <task>` | Code of the task workspace (full id); otherwise the project baseline |
+| `--task <task>` | Code of the task workspace (id or its first 8 characters); otherwise the project baseline |
 | `--repo <repository>` | Additional repository (owner/name) |
 
 ### `osina project code cat`
@@ -2830,7 +2830,7 @@ osina project code cat src/app.ts --task 3f9a1c07-0000-4000-8000-000000000001 --
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
 | `--raw` | As is, without the “│ ” mark (to a file or a pipe it is always as is) |
-| `--task <task>` | Code of the task workspace (full id); otherwise the project baseline |
+| `--task <task>` | Code of the task workspace (id or its first 8 characters); otherwise the project baseline |
 | `--repo <repository>` | Additional repository (owner/name) |
 
 ### `osina project preview view`

@@ -461,6 +461,18 @@ describe("task log", () => {
     expect(h.out).toContain("There is more")
   })
 
+  it("--run короткий номером (8 знаков) — ищется среди прогонов задачи; без задачи — код 2", async () => {
+    serve((req, res) => {
+      if (req.url.includes("task.runs")) return json(res, 200, [{ id: RUN }]), true
+      if (req.url.includes("task.log")) return json(res, 200, log), true
+      return false
+    })
+    const j = onlyJson((await osina(["task", "log", TID, "--run", RUN.slice(0, 8), "--json"], io())).out)
+    expect(j).toMatchObject({ ok: true, data: { runId: RUN } })
+    expect(server.requests.at(-1)?.url).toBe(`/api/cli/v1/task.log?run=${RUN}&after=0`)
+    expect((await osina(["task", "log", "--run", RUN.slice(0, 8), "--json"], io())).code).toBe(EXIT.usage)
+  })
+
   it("--follow с --json — код 2; у задачи нет прогонов — код 9 no-run", async () => {
     serve()
     expect((await osina(["task", "log", TID, "--follow", "--json"], io())).code).toBe(EXIT.usage)

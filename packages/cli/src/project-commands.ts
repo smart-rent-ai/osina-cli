@@ -26,7 +26,7 @@ import { isRecord, stableUrl } from "./contract.js"
 import { CliError, EXIT, usageError, type ExitCode } from "./errors.js"
 import type { HttpResponse } from "./http.js"
 import { browserCommand, trustedPageUrl } from "./login-code.js"
-import { foreignBlock, foreignInline, FOREIGN_MARK, readPinned, resolveProjectRef, resolveRepoRef } from "./read-commands.js"
+import { foreignBlock, foreignInline, FOREIGN_MARK, readPinned, resolveProjectRef, resolveRepoRef, resolveTaskRef } from "./read-commands.js"
 import { expectQueryFor, PROJECT_EXPECT_FLAG } from "./gate-commands.js"
 import { stripControl } from "./output.js"
 import { confirm } from "./respond.js"
@@ -1743,10 +1743,10 @@ const docsView: Command = {
   },
 }
 
-const codeQuery = (ctx: Ctx): URLSearchParams => {
+const codeQuery = async (ctx: Ctx, sess: Session, command: string): Promise<URLSearchParams> => {
   const q = new URLSearchParams()
-  const task = flagString(ctx.values, "task")
-  if (task !== undefined) q.set("taskId", task)
+  // --task понимает и короткий номер (первые 8 знаков), как остальные команды.
+  if (flagString(ctx.values, "task") !== undefined) q.set("taskId", await resolveTaskRef(ctx, sess, command, { flagOnly: true }))
   const repo = flagString(ctx.values, "repo")
   if (repo !== undefined) q.set("repo", repo)
   return q
@@ -1755,7 +1755,7 @@ const codeQuery = (ctx: Ctx): URLSearchParams => {
 const CODE_FLAGS: readonly FlagSpec[] = [
   PROJECT_FLAG,
   RAW_FLAG,
-  { name: "task", type: "string", value: "<task>", help: "Code of the task workspace (full id); otherwise the project baseline" },
+  { name: "task", type: "string", value: "<task>", help: "Code of the task workspace (id or its first 8 characters); otherwise the project baseline" },
   { name: "repo", type: "string", value: "<repository>", help: "Additional repository (owner/name)" },
 ]
 
@@ -1778,7 +1778,7 @@ const codeLs: Command = {
   run: async (ctx) => {
     const sess = await openSession(ctx)
     const id = await project(ctx, sess)
-    const body = obj((await call(sess, "project.code.ls", { project: id }, { query: codeQuery(ctx) })).body)
+    const body = obj((await call(sess, "project.code.ls", { project: id }, { query: await codeQuery(ctx, sess, "project code ls") })).body)
     if (ctx.out.json) return jsonBody(ctx, body)
     const prefix = ctx.positionals[0] ?? ""
     const files = arr(body.files).map((f) => str(obj(f).path)).filter((p) => p.startsWith(prefix))
@@ -1807,7 +1807,7 @@ const codeCat: Command = {
     if (path === undefined || path === "") throw usageError("A path is required: osina project code cat <path>", "project code cat", "path-required")
     const sess = await openSession(ctx)
     const id = await project(ctx, sess)
-    const q = codeQuery(ctx)
+    const q = await codeQuery(ctx, sess, "project code cat")
     q.set("path", path)
     let body: Rec
     try {

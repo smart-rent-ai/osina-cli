@@ -184,8 +184,15 @@ export const resolveRepoRef = async (sess: Session, projectId: string, ref: stri
 }
 
 /** Задача: полный id — как есть; короткий — среди задач проекта (§1.3). */
-export const resolveTaskRef = async (ctx: Ctx, sess: Session, command: string): Promise<string> => {
-  const positional = ctx.positionals[0]
+export const resolveTaskRef = async (
+  ctx: Ctx,
+  sess: Session,
+  command: string,
+  opts: { readonly flagOnly?: boolean } = {},
+): Promise<string> => {
+  // `flagOnly`: у команды свой первый аргумент (путь у `code cat`) — задача
+  // только из --task.
+  const positional = opts.flagOnly === true ? undefined : ctx.positionals[0]
   const flag = flagString(ctx.values, "task")
   if (positional !== undefined && flag !== undefined && positional !== flag) throw usageError("The task is given twice and differently (as an argument and with --task)", command)
   const raw = (positional ?? flag ?? "").trim()
@@ -1004,15 +1011,22 @@ const logCommand: Command = {
     let runId: string
     let followTask: string | null = null
     if (explicitRun !== undefined) {
-      if (!UUID_RE.test(explicitRun)) throw usageError(`--run is a run id (UUID), not ${explicitRun}`, "task log")
+      // Короткий номер прогона (первые 8 знаков, как его показывает программа)
+      // ищется среди прогонов задачи — значит, задача нужна.
+      const shortRun = !UUID_RE.test(explicitRun) && SHORT_RE.test(explicitRun)
+      if (!UUID_RE.test(explicitRun) && !shortRun) throw usageError(`--run is a run id (UUID) or its first 8 characters, not ${explicitRun}`, "task log")
+      if (shortRun && !hasTask) throw usageError(`A short --run needs the task: osina task log <task> --run ${explicitRun}`, "task log", "task-required")
+      runId = explicitRun
       if (hasTask) {
         const taskId = await resolveTaskRef(ctx, sess, "task log")
         const runs = arr(obj(await sess.client.send({ method: "GET", path: stableUrl("task.runs", new Map([["task", taskId]]), new URLSearchParams()), token: sess.found.token })).body)
-        if (!runs.some((r) => obj(r).id === explicitRun)) {
+        const prefix = explicitRun.replace(/^#/, "").toLowerCase()
+        const found = runs.map((r) => s(obj(r).id, "")).filter((id) => (shortRun ? id.toLowerCase().startsWith(prefix) : id === explicitRun))
+        if (found.length !== 1) {
           throw new CliError({ code: "id-mismatch", exit: EXIT.usage, message: `The run ${short(explicitRun)} does not belong to task #${short(taskId)}`, next: `Without --run the program takes the task's latest run` })
         }
+        runId = found[0] ?? explicitRun
       }
-      runId = explicitRun
     } else {
       const taskId = await resolveTaskRef(ctx, sess, "task log")
       const v = await fetchTaskView(sess, taskId)
