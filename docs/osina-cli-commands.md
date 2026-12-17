@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.8. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.9. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary

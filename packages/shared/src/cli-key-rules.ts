@@ -505,11 +505,11 @@ export const cliDecide = (input: {
 export const cliNextForMissing = (missing: readonly CliRight[]): string =>
   missing.includes("decisions")
     ? missing.includes("settings")
-      ? "Ask the person to do it in the browser or to issue a key with both rights (decisions with “also settings”)"
-      : "This is the person's decision: ask them to do it in the browser or to issue a decisions key"
+      ? "Ask the person to do it in the browser, or to let you sign in with both rights: osina login --level settings+decisions (they confirm with their password)"
+      : "This is the person's decision: ask them to do it in the browser, or to let you sign in with a decisions key: osina login --level decisions (they confirm with their password)"
     : missing.includes("settings")
-      ? "Ask the person to do it in the browser or to issue a settings key"
-      : `A ${missing.includes("work") ? "work" : "read"} key is needed: it is issued in Settings, “Access keys”`
+      ? "Ask the person to do it in the browser, or to let you sign in with a settings key: osina login --level settings (they confirm with their password)"
+      : `A ${missing.includes("work") ? "work" : "read"} key is needed: osina login --level ${missing.includes("work") ? "work" : "read"} (the person presses “Allow”)`
 
 // ── Вид ответа у закреплённых действий ───────────────────────────────────
 
