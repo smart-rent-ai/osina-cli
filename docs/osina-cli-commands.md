@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.6. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.7. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
@@ -3723,7 +3723,7 @@ All `error.code` values (476) are the same for the server and the program: Latin
 | `contract-changed` | 15 | stable | the contract has changed since it was read | Read again: osina task attention <task> and osina contract view <task> |
 | `expect-required` | 2 | stable | a decision without the state token of what you read (--expect) | Take the state token from the expect field: osina task attention <task> (task decisions) or osina project view <project> (project decisions) |
 | `explicit-id-required` | 2 | stable | the object to delete must be named by its exact id | Pass the exact id (from the matching … list command) |
-| `gate-pending` | 11 | stable | the task is at a gate: a message would return it with comments, which needs the decisions right | Ask the person: returning the task from the gate is their decision (in the browser, or with a decisions key on their instruction) |
+| `gate-pending` | 11 | stable | the task is at a gate: a message would return it with comments, which needs the decisions right | Ask the person: returning the task from the gate is their decision (in the browser, or with a decisions key on their instruction: osina login --level decisions) |
 | `idempotency-outcome-unknown` | 10 | stable | it is unknown whether the first request with this idempotency key ran | Check the result with a view command; a new action needs a new idempotency key |
 | `interrupted` | 130 | stable | interrupted (Ctrl-C) | If the command changed something, check the result with a view command |
 | `invalid-args` | 2 | stable | the arguments could not be parsed | Fix the call using the help: osina help <command> |
@@ -3746,7 +3746,7 @@ All `error.code` values (476) are the same for the server and the program: Latin
 | `pr-changed` | 15 | stable | the PR has changed since it was read | Read again: osina task attention <task> and osina pr view <task> |
 | `project-changed` | 15 | stable | the project has changed since it was read | Read again: osina project view <project> |
 | `rate-limited` | 5 | stable | too many requests | Retry in a minute |
-| `scope-insufficient` | 11 | stable | this key lacks a right the action needs (error.details.missing) | Ask the person to issue a key of level error.details.requiredLevel or to do it in the browser |
+| `scope-insufficient` | 11 | stable | this key lacks a right the action needs (error.details.missing) | Ask the person for a key of level error.details.requiredLevel and sign in again with it (osina login --level work, or decisions, or settings — the level named in error.details.requiredLevel); the person presses “Allow” (decisions and settings levels need their password). Or the person does it in the browser |
 | `secret-as-argument` | 2 | stable | a secret was passed as an argument; pass it only as a file or via stdin | Pass the secret as a file: --from-file <file> (or --from-file - < file) |
 | `secret-in-text` | 3 | stable | the text looks like a password | Remove the secret from the text; if it is surely not a password, repeat with --not-a-secret (a human decision, decisions key) |
 | `server-draining` | 5 | stable | the server is restarting | Retry in a few seconds |

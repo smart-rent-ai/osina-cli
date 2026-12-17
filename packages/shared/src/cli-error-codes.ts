@@ -142,9 +142,9 @@ const CORE_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "token-file-insecure": p(E.denied, "the key file is readable by others; the key was not read", "Close the file to others (chmod 600 <file>) and tell the person"),
   "config-dir-insecure": p(E.denied, "the config folder is accessible to others", "Close the config folder to others (chmod 700 <folder>) and tell the person"),
   // ── Нужен ключ выше (11)
-  "scope-insufficient": b(E.level, "this key lacks a right the action needs (error.details.missing)", "Ask the person to issue a key of level error.details.requiredLevel or to do it in the browser"),
+  "scope-insufficient": b(E.level, "this key lacks a right the action needs (error.details.missing)", "Ask the person for a key of level error.details.requiredLevel and sign in again with it (osina login --level work, or decisions, or settings — the level named in error.details.requiredLevel); the person presses “Allow” (decisions and settings levels need their password). Or the person does it in the browser"),
   "pipeline-needs-decisions": b(E.level, "the message starts a pipeline explicitly (/autopilot, /loop, or the mode field), which bypasses Gate 1; with a key without the decisions right only the person starts a pipeline", "Write without the /autopilot or /loop prefix, or ask the person to start the pipeline in the browser"),
-  "gate-pending": b(E.level, "the task is at a gate: a message would return it with comments, which needs the decisions right", "Ask the person: returning the task from the gate is their decision (in the browser, or with a decisions key on their instruction)"),
+  "gate-pending": b(E.level, "the task is at a gate: a message would return it with comments, which needs the decisions right", "Ask the person: returning the task from the gate is their decision (in the browser, or with a decisions key on their instruction: osina login --level decisions)"),
   // ── Решение человека или только браузер (12)
   "web-only": s(E.human, "this is done in the browser only", BROWSER),
   "never-via-key": s(E.human, "this is done in the browser only, with the person's own sign-in", BROWSER),
