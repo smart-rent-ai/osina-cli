@@ -4,7 +4,7 @@ import type { ServerResponse } from "node:http"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
-import type { CliLevel } from "@self/shared"
+import { cliAttentionOf, type CliAttentionFacts, type CliLevel } from "@self/shared"
 import { EXIT } from "./errors.js"
 import { fakeIo, json, osina, startServer, tempConfigDir, TOKEN, WHOAMI_BODY, type FakeIoOptions, type FakeServer, type Recorded, parseJsonLine, IN_MONOREPO } from "./test-helpers.js"
 
@@ -394,11 +394,14 @@ describe("запуск (С7)", () => {
   it("launch confirm — решение человека: «работа» — код 11; --dry-run ничего не шлёт; «полный» + --yes — POST", async () => {
     await knownLevel("work")
     expect((await osina(["project", "launch", "confirm", "--yes"], io())).code).toBe(EXIT.level)
+    // Пробный запуск отвечает тем же кодом 11, что настоящий (живой проход 0.14.6).
+    expect((await osina(["project", "launch", "confirm", "--dry-run"], io())).code).toBe(EXIT.level)
+    expect(writes()).toHaveLength(0)
+    await knownLevel("settings+decisions")
     const d = await osina(["project", "launch", "confirm", "--dry-run"], io())
     expect(d.code).toBe(EXIT.ok)
     expect(d.out).toContain("human decision")
     expect(writes()).toHaveLength(0)
-    await knownLevel("settings+decisions")
     serve({ level: "settings+decisions", handlers: { "project.launch.confirm": (_r, res) => json(res, 200, { required: true, state: "launched", mode: "ours" }) } })
     // Решение по проекту — только по виденному: без --expect с --yes — код 2, ничего не ушло.
     const none = await osina(["project", "launch", "confirm", "--yes", "--json"], io())
@@ -729,9 +732,11 @@ describe("паспорт-черновик после правки (ревью С
   it("passport confirm — решение человека: «работа» — код 11; --dry-run ничего не шлёт; «полный» — POST", async () => {
     await knownLevel("work")
     expect((await osina(["project", "passport", "confirm", "--yes"], io())).code).toBe(EXIT.level)
-    expect((await osina(["project", "passport", "confirm", "--dry-run"], io())).out).toContain("human decision")
+    expect((await osina(["project", "passport", "confirm", "--dry-run"], io())).code).toBe(EXIT.level)
     expect(writes()).toHaveLength(0)
     await knownLevel("settings+decisions")
+    expect((await osina(["project", "passport", "confirm", "--dry-run"], io())).out).toContain("human decision")
+    expect(writes()).toHaveLength(0)
     serve({ level: "settings+decisions", handlers: { "project.passport.confirm": (_r, res) => json(res, 200, { ...passport(), profile: { ...passport().profile, status: "confirmed" } }) } })
     expect((await osina(["project", "passport", "confirm", "--yes"], io())).code).toBe(EXIT.usage)
     expect(writes()).toHaveLength(0)
@@ -739,6 +744,150 @@ describe("паспорт-черновик после правки (ревью С
     expect(y.code).toBe(EXIT.ok)
     expect(y.out).toContain("confirmed")
     expect(new URL(writes()[0]?.url ?? "", "http://x").searchParams.get("expect")).toBe(PEXP)
+  })
+})
+
+describe("пробные запуски говорят то же, что настоящие (живой проход 0.14.6)", () => {
+  /** «Что задаче нужно» задачи без прогонов — то, что сервер кладёт в task view. */
+  const runless = (over: Partial<CliAttentionFacts>, level: CliLevel = "settings+decisions") =>
+    cliAttentionOf(
+      {
+        taskId: TID,
+        projectId: PID,
+        mode: "task",
+        closedAs: null,
+        revertPending: false,
+        stopCode: null,
+        humanReview: false,
+        run: null,
+        openCards: [],
+        triage: { card: null, startable: false },
+        gate2Open: null,
+        manualMergePr: null,
+        acceptedTail: null,
+        gate3PerCriterion: false,
+        coverageHold: null,
+        ...over,
+      },
+      level,
+      WEB,
+    )
+  const taskView = (attention: unknown) => ({ id: TID, projectId: PID, title: "Форма заявки", mode: "task", createdAt: "2026-12-06T14:02:00Z", state: "open", run: null, contract: null, pullRequests: [], gates: { "1": null, "2": null, "3": null, "4": null }, attention, totalCostUsd: "0", webUrl: `${WEB}/tasks/${TID}` })
+  const withTask = (level: CliLevel, attention: unknown, handlers: World["handlers"] = {}): void =>
+    serve({ level, handlers: { "task.view": (_r, res) => json(res, 200, taskView(attention)), ...handlers } })
+
+  it("task start --dry-run: запускаемая задача — «уйдёт Менеджеру», код 0, ничего не отправлено", async () => {
+    withTask("work", runless({ importSource: "linear", importClosed: false, startPending: false }, "work"))
+    const r = await osina(["task", "start", TID, "--dry-run"], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(r.out).toContain("would go to the Manager")
+    expect(writes()).toHaveLength(0)
+  })
+
+  it("task start --dry-run: не из трекера, закрыта в трекере, уже запускается — «не запустится: причина», код 3 task-start-ignored, как настоящий запуск", async () => {
+    const cases: readonly [Partial<CliAttentionFacts>, string][] = [
+      [{ importSource: null }, "not taken from a tracker"],
+      [{ importSource: "linear", importClosed: true }, "closed there"],
+      [{ importSource: "linear", importClosed: false, startPending: true }, "is starting"],
+    ]
+    for (const [over, why] of cases) {
+      withTask("work", runless(over, "work"))
+      const r = await osina(["task", "start", TID, "--dry-run", "--json"], io())
+      expect(r.code).toBe(EXIT.refused)
+      const e = onlyJson(r.out)
+      expect(e).toMatchObject({ ok: false, error: { code: "task-start-ignored", details: { dryRun: true } } })
+      expect(JSON.stringify(e)).toContain("would not start")
+      expect(JSON.stringify(e)).toContain(why)
+    }
+    expect(writes()).toHaveLength(0)
+  })
+
+  it("task start --dry-run: задача на Гейте 1 — не запустится, код 3", async () => {
+    const gate1 = runless({ run: { id: "e41d0000-0000-4000-8000-000000000003", status: "awaiting_approval", createdAt: "2026-12-07T10:00:00Z", parked: null, waitsStaging: false, awaitsAcceptance: false, awaitsSetup: false, liveStage: null }, openCards: [{ seq: 43, createdAt: "2026-12-07T10:09:00Z", runId: "e41d0000-0000-4000-8000-000000000003", messageKind: "gate-request", payload: { gateNo: 1, contractId: "c7000000-0000-4000-8000-000000000002" } }], importSource: "linear", importClosed: false, startPending: false })
+    expect(gate1.gateNo).toBe(1)
+    withTask("work", gate1)
+    const r = await osina(["task", "start", TID, "--dry-run"], io())
+    expect(r.code).toBe(EXIT.refused)
+    expect(r.err).toContain("would not start")
+    expect(writes()).toHaveLength(0)
+  })
+
+  it("task start: ключ «чтение» — код 11 scope-insufficient и в пробном, и в настоящем запуске (уровень из «что задаче нужно»)", async () => {
+    withTask("read", runless({ importSource: "linear", importClosed: false, startPending: false }, "read"))
+    for (const extra of [["--dry-run"], []]) {
+      const r = await osina(["task", "start", TID, "--json", ...extra], io())
+      expect(r.code).toBe(EXIT.level)
+      expect(onlyJson(r.out)).toMatchObject({ ok: false, error: { code: "scope-insufficient" } })
+    }
+    expect(writes()).toHaveLength(0)
+  })
+
+  it("task start принимает --project, как соседние команды задачи: короткий номер ищется в проекте", async () => {
+    withTask("work", runless({ importSource: "linear", importClosed: false, startPending: false }, "work"))
+    const r = await osina(["task", "start", TID.slice(0, 8), "--project", PID, "--dry-run"], io({ env: { OSINA_PROJECT: "" } }))
+    expect(r.code).toBe(EXIT.ok)
+    expect(new URL(server.requests.find((q) => nameOf(q) === "task.find")?.url ?? "", "http://x").searchParams.get("project")).toBe(PID)
+  })
+
+  it("launch decline --dry-run: ключ «работа» — код 11, как настоящий; уже запущенный проект — код 3 launch-step-already-launched и в пробном, и в настоящем", async () => {
+    await knownLevel("work")
+    const w = await osina(["project", "launch", "decline", "--dry-run", "--json"], io())
+    expect(w.code).toBe(EXIT.level)
+    expect(onlyJson(w.out)).toMatchObject({ ok: false, error: { code: "scope-insufficient" } })
+    await knownLevel("settings+decisions")
+    serve({ level: "settings+decisions", handlers: { "project.launch.view": (_r, res) => json(res, 200, { required: true, state: "launched", expect: PEXP }) } })
+    for (const extra of [["--dry-run"], ["--expect", PEXP, "--yes"]]) {
+      const r = await osina(["project", "launch", "decline", "--json", ...extra], io())
+      expect(r.code).toBe(EXIT.refused)
+      expect(onlyJson(r.out)).toMatchObject({ ok: false, error: { code: "launch-step-already-launched" } })
+    }
+    expect(writes()).toHaveLength(0)
+    // Шаг ждёт решения — пробный запуск отвечает кодом 0 и называет отпечаток.
+    serve({ level: "settings+decisions" })
+    const ok = await osina(["project", "launch", "decline", "--dry-run"], io())
+    expect(ok.code).toBe(EXIT.ok)
+    expect(ok.out).toContain(`--expect ${PEXP}`)
+  })
+
+  it("уровень ключа неизвестен (не было whoami) — пробный запуск решения по проекту спрашивает его и отвечает кодом 11", async () => {
+    serve({ level: "work" })
+    for (const words of [["project", "launch", "decline"], ["project", "check-setup", "refuse"], ["project", "launch", "confirm"]]) {
+      const r = await osina([...words, "--dry-run", "--json"], io())
+      expect(r.code).toBe(EXIT.level)
+    }
+    expect(writes()).toHaveLength(0)
+  })
+
+  it("launch decline: справка и флаг --expect называют один источник отпечатка", async () => {
+    const h = await osina(["project", "launch", "decline", "--help"], io())
+    expect(h.out).toContain("the expect field of osina project launch view or of osina project view: the same project token")
+    expect(h.out).toContain("the expect field of osina project view or of the section view named in the help")
+  })
+})
+
+describe("инструкция проверки словами (живой проход 0.14.6)", () => {
+  it("check-instruction view: состояние программы словами (подтверждена / черновик и чей / не записана) и смысл разделов", async () => {
+    const view = {
+      programs: [
+        { id: PRG, name: "Сайт", kind: "web", sections: ["run", "loginPath"], confirmed: null, draft: null, updatedAt: null },
+        { id: "p2", name: "API", kind: "backend", sections: ["run", "database"], confirmed: { run: "npm start", database: { kind: "launch" } }, draft: null, updatedAt: "2026-12-07T10:00:00Z" },
+        { id: "p3", name: "Админка", kind: "web", sections: ["run", "loginPath"], confirmed: null, draft: { run: "npm run admin", loginPath: "/login" }, updatedAt: "2026-12-07T10:00:00Z" },
+        { id: "p4", name: "Телефон", kind: "android", sections: [], confirmed: null, draft: null, updatedAt: null },
+      ],
+      launchPassthrough: false,
+      expect: PEXP,
+    }
+    serve({ level: "read", handlers: { "project.check-instruction.view": (_r, res) => json(res, 200, view) } })
+    const r = await osina(["project", "check-instruction", "view"], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(r.out).toContain("State: not written: QA gets no instruction for this program. Sections: run, loginPath.")
+    expect(r.out).toContain("State: confirmed: QA uses it. Sections: run, database.")
+    expect(r.out).toContain("State: draft only, not confirmed (written by the person or by the Onboarding role")
+    expect(r.out).toContain("No sections: this kind of program has no check instruction.")
+    expect(r.out).toContain("run — how to start the program")
+    expect(r.out).toContain("loginPath — where QA signs in")
+    expect(r.out).toContain("database — the database for the check")
+    expect(r.out).toContain(`osina project check-instruction confirm --project ${PID}`)
   })
 })
 

@@ -517,7 +517,7 @@ const humanCheck = decision({
   summary: "Mark a criterion “Matches” after checking it yourself (the “I check myself” way)",
   flags: [{ ...CRITERION_ID_FLAG, help: "Criterion (an id from osina contract view <task> --json)" }],
   details: [
-    "The person checked the criterion on their own environment and it matches. “Does not match” is a comment to the Developer: osina task review return (on the “Your check is needed” card).",
+    "The person checked the criterion on their own environment and it matches. The server takes only “Matches” here. “Does not match” is comments to the Developer that name the criterion: osina task review return <task> \"<what does not match>\" --criterion <id> on the “Your check is needed” card, osina task return <task> \"<what does not match>\" --criterion <id> at Gate 4.",
     "Only a criterion the person checks, on the current contract of an open task; otherwise the server refuses (exit code 3). In --json: criterionId, verdict.",
   ],
   examples: ["osina task criterion human-check 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-000000000001 --dry-run"],

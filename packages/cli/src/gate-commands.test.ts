@@ -772,6 +772,22 @@ describe("полная поверхность CLI: решения, которы�
     expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({ verdict: "ok" })
   })
 
+  it("task criterion human-check: справка, таблица действий и отказ сервера говорят одно — здесь только «Сошлось», «Не сошлось» — возвратом с --criterion", async () => {
+    const h = await osina(["task", "criterion", "human-check", "--help"], io())
+    expect(h.out).toContain("The server takes only “Matches” here")
+    expect(h.out).toContain("osina task review return <task> \"<what does not match>\" --criterion <id>")
+    expect(h.out).toContain("osina task return <task> \"<what does not match>\" --criterion <id>")
+    expect(h.out).not.toContain("Matches / Does not match")
+    // Отказ сервера «непонятная отметка» — тот же смысл и исполнимая подсказка.
+    serve(world({ post: (_n, _r, res) => json(res, 400, { code: "bad_verdict" }) }))
+    const r = await osina(["task", "criterion", "human-check", TID, "--criterion", CRIT, "--expect", EXP, "--yes", "--json"], io())
+    expect(r.code).toBe(EXIT.usage)
+    const e = onlyJson(r.out)
+    expect(e).toMatchObject({ ok: false, error: { code: "bad-verdict" } })
+    expect(JSON.stringify(e)).toContain("only “Matches”")
+    expect(JSON.stringify(e)).toContain("osina task review return")
+  })
+
   it("task external-wait-cancel и task revert-merged: POST с отпечатком; без --expect с --yes — код 2", async () => {
     serve(world({ post: (_n, _r, res) => json(res, 200, { ok: true, kind: "self_check_ready" }) }))
     expect((await osina(["task", "external-wait-cancel", TID, "--yes"], io())).code).toBe(EXIT.usage)

@@ -649,7 +649,7 @@ export const CLI_SURFACE: readonly CliRoute[] = [
   at("POST", "/api/projects/:id/check-setup/refused", "acceptance", "«Этот проект не проверяем» — включить или снять", decide("project.check-setup.refuse", "yes", true, { expectBy: BY_PROJECT })),
   at("PUT", "/api/criteria/:id/checker", "acceptance", "Выбрать, кто проверяет критерий", decide("task.criterion.checker", { no: "настройка; меняет, кто проверяет" }, true)),
   at("PUT", "/api/criteria/:id/check-place", "acceptance", "Выбрать, где проверять критерий", decide("task.criterion.check-place", { no: "настройка; меняет, как проверяется" }, true)),
-  at("POST", "/api/criteria/:id/human-check", "acceptance", "Отметить критерий «Сошлось / Не сошлось»", decide("task.criterion.human-check", "yes", false, { expectBy: BY_TASK })),
+  at("POST", "/api/criteria/:id/human-check", "acceptance", "Отметить критерий «Сошлось» («Не сошлось» — замечанием через возврат задачи)", decide("task.criterion.human-check", "yes", false, { expectBy: BY_TASK })),
   at("GET", "/api/criteria/:id/recordings", "acceptance", "Записи проверки критерия", read("task.criterion.recordings", VIEW)),
   at("GET", "/api/tasks/:id/coverage", "acceptance", "Покрытие критериев автотестами", read("task.coverage.view", VIEW, { pinned: true })),
   at("POST", "/api/tasks/:id/coverage/:criterionId/decision", "acceptance", "Решить, что делать с непокрытым критерием", decide("task.coverage.decide", "yes", false, { expectBy: BY_TASK })),

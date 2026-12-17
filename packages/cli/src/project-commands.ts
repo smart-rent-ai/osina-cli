@@ -26,8 +26,8 @@ import { isRecord, stableUrl } from "./contract.js"
 import { CliError, EXIT, usageError, type ExitCode } from "./errors.js"
 import type { HttpResponse } from "./http.js"
 import { browserCommand, trustedPageUrl } from "./login-code.js"
-import { foreignBlock, foreignInline, FOREIGN_MARK, readPinned, resolveProjectRef, resolveRepoRef, resolveTaskRef } from "./read-commands.js"
-import { expectQueryFor, PROJECT_EXPECT_FLAG } from "./gate-commands.js"
+import { asAttention, foreignBlock, foreignInline, FOREIGN_MARK, readPinned, resolveProjectRef, resolveRepoRef, resolveTaskRef } from "./read-commands.js"
+import { assertLevel, expectQueryFor, PROJECT_EXPECT_FLAG, PROJECT_EXPECT_SOURCE, PROJECT_FLAG as TASK_PROJECT_FLAG } from "./gate-commands.js"
 import { stripControl } from "./output.js"
 import { confirm } from "./respond.js"
 import { checkLevel, LEVEL_LABEL } from "./rules.js"
@@ -92,6 +92,8 @@ const early = (sess: Session, action: string, body?: unknown): void => checkLeve
  * Ранний отказ по уровню перед решением человека по проекту. Уровень ключа
  * неизвестен (не было `whoami`) — спросить его: иначе ключу «работа» программа
  * сначала потребовала бы отпечаток (код 2), а настоящая причина — уровень (код 11).
+ * Пробный запуск зовёт его ДО своего ответа: ключу без уровня пробный запуск
+ * отвечает тем же кодом 11, что и настоящий (живой проход 0.14.6).
  */
 const earlyDecision = async (sess: Session, action: string, body?: unknown): Promise<void> => {
   let level = levelOf(sess)
@@ -748,6 +750,7 @@ const passportConfirm: Command = {
     const sess = await openSession(ctx)
     const id = await project(ctx, sess)
     const p = await readPassport(sess, id)
+    await earlyDecision(sess, "project.passport.confirm")
     if (flagBool(ctx.values, "dry-run")) {
       const plan = { dryRun: true, action: "project.passport.confirm", humanDecision: true, level: "decisions", status: p.profile === null ? null : str(p.profile.status), launch: launchOf(p.payload), expect: expectIn(p.view) }
       if (ctx.out.json) ctx.out.jsonOk(plan, false, ["launch.command", "launch.dir", "launch.prepare[]", "launch.startPath"])
@@ -763,7 +766,6 @@ const passportConfirm: Command = {
         )
       return EXIT.ok
     }
-    await earlyDecision(sess, "project.passport.confirm")
     const status0 = p.profile === null ? "none" : str(p.profile.status) === "confirmed" ? "confirmed" : "draft"
     const { query, what } = projectExpect(ctx, "project.passport.confirm", id, expectIn(p.view), `“All correct”: confirm the passport of project ${short(id)}`, [`Passport now: ${status0}.`, ...launchLines(launchOf(p.payload))].join("\n"))
     await confirm(ctx, what)
@@ -1429,6 +1431,7 @@ const launchConfirm: Command = {
     // Чтение — только для показа «что подтверждается»: не прочиталось — решает сервер.
     const step = obj((await call(sess, "project.launch.view", { project: id }).catch(() => null))?.body)
     const lastCheck = await lastCheckOf(sess, id)
+    await earlyDecision(sess, "project.launch.confirm")
     if (flagBool(ctx.values, "dry-run")) {
       const plan = { dryRun: true, action: "project.launch.confirm", humanDecision: true, level: "decisions", state: step.state ?? null, lastCheck: lastCheck === null ? null : { checkId: lastCheck.checkId ?? null, status: lastCheck.status ?? null, startedAt: lastCheck.startedAt ?? null }, expect: expectIn(step) }
       if (ctx.out.json) ctx.out.jsonOk(plan, false)
@@ -1444,7 +1447,6 @@ const launchConfirm: Command = {
         )
       return EXIT.ok
     }
-    await earlyDecision(sess, "project.launch.confirm")
     const { query, what } = projectExpect(
       ctx,
       "project.launch.confirm",
@@ -1639,6 +1641,7 @@ const acceptanceConfirm: Command = {
     if (flagBool(ctx.values, "risk-accepted")) body.riskAccepted = true
     if (mergeAt !== undefined) body.mergeAt = mergeAt
     const map = ruleMapOf(rules)
+    await earlyDecision(sess, "project.acceptance.confirm", body)
     if (flagBool(ctx.values, "dry-run")) {
       const plan = { dryRun: true, action: "project.acceptance.confirm", humanDecision: true, changesWhoDecides: true, level: "decisions", variant: { before, after: variant }, checkId: checkId ?? null, rules: map, body, expect: expectIn(rules) }
       if (ctx.out.json) ctx.out.jsonOk(plan, false, ["rules", "body"])
@@ -1656,7 +1659,6 @@ const acceptanceConfirm: Command = {
         )
       return EXIT.ok
     }
-    await earlyDecision(sess, "project.acceptance.confirm", body)
     const { query, what } = projectExpect(
       ctx,
       "project.acceptance.confirm",
@@ -2719,6 +2721,7 @@ const checkSetupStand: Command = {
       checkId = str(latest.checkId)
     }
     if (flagBool(ctx.values, "dry-run")) {
+      await earlyDecision(sess, "project.check-setup.stand")
       const plan = { dryRun: true, action: "project.check-setup.stand", projectId: id, body: { checkId } }
       if (ctx.out.json) ctx.out.jsonOk(plan, false)
       else ctx.out.data(`Dry run: nothing was saved. The check ${checkId} would become the stand of project ${short(id)}.`)
@@ -2742,7 +2745,7 @@ const checkSetupRefuse: Command = {
     [
       levelLines("project.check-setup.refuse"),
       "Manual QA is not called for the project's tasks, the tasks say “the check is turned off in the project”, autotests keep working; tasks waiting for “Where to check” continue without a manual check.",
-      "Only on what you saw: --expect <state-token> (the expect field of osina project check-setup view); required without a terminal and with --yes.",
+      `Only on what you saw: --expect <state-token> (${PROJECT_EXPECT_SOURCE("osina project check-setup view")}); required without a terminal and with --yes.`,
     ].join("\n"),
   examples: ["osina project check-setup refuse --project super-cats-site --dry-run", "osina project check-setup refuse --project super-cats-site --expect <state-token> --yes"],
   run: async (ctx) => {
@@ -2750,13 +2753,13 @@ const checkSetupRefuse: Command = {
     const sess = await openSession(ctx)
     const id = await project(ctx, sess)
     const view = obj((await call(sess, "project.check-setup.view", { project: id }).catch(() => null))?.body)
+    await earlyDecision(sess, "project.check-setup.refuse")
     if (flagBool(ctx.values, "dry-run")) {
       const plan = { dryRun: true, action: "project.check-setup.refuse", humanDecision: true, level: "decisions", refusedNow: view.refused === true, body: { refused }, expect: expectIn(view) }
       if (ctx.out.json) ctx.out.jsonOk(plan, false)
       else ctx.out.data([`Dry run: nothing was changed. “Not checked by a person” would be ${refused ? "turned on" : "turned off"} (now: ${view.refused === true ? "on" : "off"}).`, ...(expectIn(view) === null ? [] : [`Decide on what you read: --expect ${expectIn(view) ?? ""}`])].join("\n"))
       return EXIT.ok
     }
-    await earlyDecision(sess, "project.check-setup.refuse")
     const { query, what } = projectExpect(ctx, "project.check-setup.refuse", id, expectIn(view), `${refused ? "Turn on" : "Turn off"} “This project is not checked by a person” for project ${short(id)}`, `Now: ${view.refused === true ? "on" : "off"}.`)
     await confirm(ctx, what)
     const res = obj((await call(sess, "project.check-setup.refuse", { project: id }, { body: { refused }, query })).body)
@@ -2790,6 +2793,26 @@ const instructionLines = (label: string, raw: unknown): readonly string[] => {
   ]
 }
 
+/** Разделы инструкции словами: что в каждом и чем он заполняется (`INSTRUCTION_SECTIONS` общего пакета). */
+const SECTION_WORD: Readonly<Record<string, string>> = {
+  run: "run — how to start the program for the check (a command or steps)",
+  database: "database — the database for the check: the name of a project access entry (osina project secret list) or “comes up with the launch”; never an address with a password",
+  loginPath: "loginPath — where QA signs in (a page path, e.g. /login)",
+}
+
+/** Состояние раздела программы словами: подтверждён, черновик (чей), не записан. */
+const instructionState = (p: Rec): string => {
+  const confirmed = isRecord(p.confirmed)
+  const draft = isRecord(p.draft)
+  // Черновик пишут человек (правка в браузере или osina x project check-instruction set) и роль
+  // «Онбординг»; сервер не различает, кто из них, — так и говорим.
+  const draftWho = "written by the person or by the Onboarding role; QA does not see it until it is confirmed"
+  if (confirmed && draft) return `confirmed, and a changed draft waits for confirmation (${draftWho})`
+  if (confirmed) return "confirmed: QA uses it"
+  if (draft) return `draft only, not confirmed (${draftWho})`
+  return "not written: QA gets no instruction for this program"
+}
+
 const checkInstructionView: Command = {
   words: ["project", "check-instruction", "view"],
   summary: "Check instruction: per program, how to start it, the database and where to sign in (confirmed and draft)",
@@ -2799,6 +2822,8 @@ const checkInstructionView: Command = {
   details: () =>
     [
       levelLines("project.check-instruction.view"),
+      "Per program: its state (confirmed, draft, not written) and its sections. A server has run and database; a site has run and loginPath; “other” has run; Android, iOS and autotests have none.",
+      ...Object.values(SECTION_WORD).map((w) => `  ${w}.`),
       "The draft takes effect for the roles after the person's confirmation: osina project check-instruction confirm (a human decision).",
       "--json: the server response as is (\"unpinned\": true) and expect, the project state token for the confirmation.",
     ].join("\n"),
@@ -2809,11 +2834,24 @@ const checkInstructionView: Command = {
     const v = obj((await call(sess, "project.check-instruction.view", { project: id })).body)
     if (ctx.out.json) return jsonBody(ctx, v)
     const programs = arr(v.programs).map(obj)
+    // Только известные разделы: имя раздела из ответа сервера — не текст программы, пока его нет в словаре.
+    const sectionsOf = (p: Rec): readonly string[] => arr(p.sections).map((x) => str(x)).filter((x) => SECTION_WORD[x] !== undefined)
+    const used = [...new Set(programs.flatMap(sectionsOf))]
     ctx.out.data(
       programs.length === 0
         ? "The project has no programs for the check instruction."
         : [
-            ...programs.flatMap((p) => [`  ${str(p.id)} (${str(p.kind)}) ${FOREIGN_MARK}${foreignInline(str(p.name))}`, ...instructionLines("confirmed", p.confirmed), ...instructionLines("draft", p.draft)]),
+            "Check instruction (QA reads only the confirmed text):",
+            ...programs.flatMap((p) => {
+              const sections = sectionsOf(p)
+              return [
+                `  ${str(p.id)} (${KIND_WORD[str(p.kind)] ?? str(p.kind)}) ${FOREIGN_MARK}${foreignInline(str(p.name))}`,
+                sections.length === 0 ? "    No sections: this kind of program has no check instruction." : `    State: ${instructionState(p)}. Sections: ${sections.join(", ")}.`,
+                ...instructionLines("confirmed", p.confirmed),
+                ...instructionLines("draft", p.draft),
+              ]
+            }),
+            ...(used.length === 0 ? [] : ["Sections:", ...used.map((x) => `  ${SECTION_WORD[x] ?? x}`)]),
             ...(programs.some((p) => isRecord(p.draft)) ? [`The draft takes effect after: osina project check-instruction confirm --project ${id}`] : []),
           ].join("\n"),
     )
@@ -2832,7 +2870,7 @@ const checkInstructionConfirm: Command = {
     [
       levelLines("project.check-instruction.confirm"),
       "What osina project check-instruction view shows (the draft, otherwise the confirmed text) becomes the instruction QA uses. To change a section first: osina help project check-instruction view.",
-      "Only on what you saw: --expect <state-token> (the expect field of osina project check-instruction view); required without a terminal and with --yes.",
+      `Only on what you saw: --expect <state-token> (${PROJECT_EXPECT_SOURCE("osina project check-instruction view")}); required without a terminal and with --yes.`,
     ].join("\n"),
   examples: ["osina project check-instruction confirm --project super-cats-site --dry-run", "osina project check-instruction confirm --project super-cats-site --expect <state-token> --yes"],
   run: async (ctx) => {
@@ -2843,13 +2881,13 @@ const checkInstructionConfirm: Command = {
       .map(obj)
       .map((p) => ({ programId: str(p.id), ...instructionFields(isRecord(p.draft) ? p.draft : p.confirmed), draftSeenAt: typeof p.updatedAt === "string" ? p.updatedAt : null }))
     if (programs.length === 0) throw usageError("The project has no programs for the check instruction: nothing to confirm", "project check-instruction confirm", "nothing-to-update")
+    await earlyDecision(sess, "project.check-instruction.confirm")
     if (flagBool(ctx.values, "dry-run")) {
       const plan = { dryRun: true, action: "project.check-instruction.confirm", humanDecision: true, level: "decisions", body: { programs }, expect: expectIn(view) }
       if (ctx.out.json) ctx.out.jsonOk(plan, false, ["body.programs[].run", "body.programs[].loginPath", "body.programs[].database.name"])
       else ctx.out.data([`Dry run: nothing was confirmed. The instruction of ${programs.length} ${programs.length === 1 ? "program" : "programs"} would take effect as osina project check-instruction view shows it.`, ...(expectIn(view) === null ? [] : [`Decide on what you read: --expect ${expectIn(view) ?? ""}`])].join("\n"))
       return EXIT.ok
     }
-    await earlyDecision(sess, "project.check-instruction.confirm")
     const { query, what } = projectExpect(ctx, "project.check-instruction.confirm", id, expectIn(view), `Confirm the check instruction of project ${short(id)} (${programs.length} ${programs.length === 1 ? "program" : "programs"})`, "As osina project check-instruction view shows it.")
     await confirm(ctx, what)
     const res = obj((await call(sess, "project.check-instruction.confirm", { project: id }, { body: { programs }, query })).body)
@@ -2898,8 +2936,8 @@ const launchDecline: Command = {
   details: () =>
     [
       levelLines("project.launch.decline"),
-      "Without a launch here there is no preview of the project and no checks that need it; tasks can be created. The project already launched: exit code 3 launch-step-already-launched. To confirm instead: osina project launch confirm.",
-      "Only on what you saw: --expect <state-token> (the expect field of osina project launch view); required without a terminal and with --yes.",
+      "Without a launch here there is no preview of the project and no checks that need it; tasks can be created. The project already launched: exit code 3 launch-step-already-launched (--dry-run says the same). To confirm instead: osina project launch confirm.",
+      `Only on what you saw: --expect <state-token> (${PROJECT_EXPECT_SOURCE("osina project launch view")}); required without a terminal and with --yes.`,
     ].join("\n"),
   examples: ["osina project launch decline --project super-cats-site --dry-run", 'osina project launch decline --project super-cats-site --reason "Runs only on the customer\'s servers" --expect <state-token> --yes'],
   run: async (ctx) => {
@@ -2908,13 +2946,25 @@ const launchDecline: Command = {
     const sess = await openSession(ctx)
     const id = await project(ctx, sess)
     const step = obj((await call(sess, "project.launch.view", { project: id }).catch(() => null))?.body)
+    // Уровень и состояние — до пробного запуска: он отвечает тем же, что настоящий
+    // (живой проход 0.14.6: ключ «работа» и уже запущенный проект получали ok:true).
+    await earlyDecision(sess, "project.launch.decline")
+    // Сервер отказывается от отказа у запущенного проекта (`declineLaunchStep`: launch_step = 'launched').
+    if (step.state === "launched") {
+      throw new CliError({
+        code: "launch-step-already-launched",
+        exit: EXIT.refused,
+        message: "The project is already launched; the “Launch” step is done, there is nothing to decline",
+        next: `See: osina project launch view --project ${id}`,
+        details: { projectId: id, state: "launched" },
+      })
+    }
     if (flagBool(ctx.values, "dry-run")) {
       const plan = { dryRun: true, action: "project.launch.decline", humanDecision: true, level: "decisions", state: step.state ?? null, body, expect: expectIn(step) }
       if (ctx.out.json) ctx.out.jsonOk(plan, false)
       else ctx.out.data([`Dry run: nothing was declined. The “Launch” step now: ${STEP_WORD[str(step.state)] ?? str(step.state)}.`, ...(expectIn(step) === null ? [] : [`Decide on what you read: --expect ${expectIn(step) ?? ""}`])].join("\n"))
       return EXIT.ok
     }
-    await earlyDecision(sess, "project.launch.decline")
     const { query, what } = projectExpect(ctx, "project.launch.decline", id, expectIn(step), `Decline launching project ${short(id)} here`, `The “Launch” step now: ${STEP_WORD[str(step.state)] ?? str(step.state)}.`)
     await confirm(ctx, what)
     const res = obj((await call(sess, "project.launch.decline", { project: id }, { body, query })).body)
@@ -3114,6 +3164,7 @@ const importRun: Command = {
     early(sess, "project.import.run")
     const body = { source, issueIds }
     if (flagBool(ctx.values, "dry-run")) {
+      await earlyDecision(sess, "project.import.run")
       if (ctx.out.json) ctx.out.jsonOk({ dryRun: true, action: "project.import.run", projectId: id, body }, false)
       else ctx.out.data(`Dry run: nothing was taken. ${issueIds.length} ${source} ${issueIds.length === 1 ? "issue" : "issues"} would become tasks of project ${short(id)}.`)
       return EXIT.ok
@@ -3138,7 +3189,7 @@ const importRun: Command = {
 const taskStart: Command = {
   words: ["task", "start"],
   summary: "Start a task taken from a tracker: the Manager takes it (the ▶ button)",
-  flags: [{ name: "task", type: "string", value: "<task>", help: "Task (instead of the argument)" }],
+  flags: [{ name: "task", type: "string", value: "<task>", help: "Task (instead of the argument)" }, TASK_PROJECT_FLAG],
   args: "<task>",
   maxPositionals: 1,
   action: "task.start",
@@ -3146,6 +3197,7 @@ const taskStart: Command = {
   details: () =>
     [
       levelLines("task.start"),
+      "Only a task taken from a tracker, not closed there and not started yet (osina task attention offers osina task start); otherwise exit code 3 task-start-ignored. --dry-run answers the same: it says why the task would not start, with the same exit code.",
       "The server reads the issue from the tracker again; a closed one is not started. The “Launch” step must be done (exit code 3 launch-step-pending). Then: osina task wait <task>.",
       "--json: the server response as is (\"unpinned\": true): started, closed, failed, ignored.",
     ].join("\n"),
@@ -3156,11 +3208,25 @@ const taskStart: Command = {
     const view = obj(await readPinned(sess, "task.view", new Map([["task", taskId]])))
     const projectId = str(view.projectId)
     if (projectId === "") throw new CliError({ code: "not-found", exit: EXIT.notFound, message: `Task #${short(taskId)} was not found`, next: "List of tasks: osina task list" })
-    early(sess, "task.start")
+    const attention = isRecord(view.attention) ? asAttention(view.attention) : null
     const body = { taskIds: [taskId] }
+    // Уровень — по ключу из прошлого whoami или из «что задаче нужно» (как у решений по задаче).
+    assertLevel({ sess, taskId, attention, gates: {}, state: null }, "task.start", body)
     if (flagBool(ctx.values, "dry-run")) {
-      if (ctx.out.json) ctx.out.jsonOk({ dryRun: true, action: "task.start", projectId, body }, false)
-      else ctx.out.data(`Dry run: nothing was started. Task #${short(taskId)} would go to the Manager.`)
+      // Запускаема ли — то же условие, что у сервера (`claimTasksForStart`): «что задаче нужно»
+      // предлагает osina task start только задаче из трекера, там не закрытой и ещё не запущенной.
+      const offered = attention === null ? null : [...attention.nextDecide, ...(attention.nextDecideForPerson ?? [])].some((x) => x.command.startsWith("osina task start "))
+      if (offered === false && attention !== null) {
+        throw new CliError({
+          code: "task-start-ignored",
+          exit: EXIT.refused,
+          message: `Dry run: task #${short(taskId)} would not start: ${attention.summary.replace(/\.$/, "")}`,
+          next: `What the task needs now: osina task attention ${taskId}`,
+          details: { dryRun: true, kind: attention.kind, gateNo: attention.gateNo },
+        })
+      }
+      if (ctx.out.json) ctx.out.jsonOk({ dryRun: true, action: "task.start", projectId, body, startable: offered }, false)
+      else ctx.out.data(`Dry run: nothing was started. ${offered === true ? `Task #${short(taskId)} would go to the Manager.` : "Whether the task starts, the server decides (it did not say what the task needs)."}`)
       return EXIT.ok
     }
     const res = obj((await call(sess, "task.start", { project: projectId }, { body })).body)

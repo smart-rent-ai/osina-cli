@@ -111,7 +111,7 @@ export const CLI_TITLE_EN: Readonly<Record<string, string>> = {
   "POST /api/projects/:id/check-setup/refused": "“This project is not checked”: set or clear",
   "PUT /api/criteria/:id/checker": "Choose who checks a criterion",
   "PUT /api/criteria/:id/check-place": "Choose where to check a criterion",
-  "POST /api/criteria/:id/human-check": "Mark a criterion “Matches / Does not match”",
+  "POST /api/criteria/:id/human-check": "Mark a criterion “Matches” (“Does not match” goes as comments when returning the task)",
   "GET /api/criteria/:id/recordings": "Criterion check recordings",
   "GET /api/tasks/:id/coverage": "Criterion autotest coverage",
   "POST /api/tasks/:id/coverage/:criterionId/decision": "Decide what to do with an uncovered criterion",

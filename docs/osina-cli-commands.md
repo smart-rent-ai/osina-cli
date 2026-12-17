@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.7. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.8. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
@@ -1105,7 +1105,7 @@ osina task criterion human-check <task> [flags]
 ```
 
 Key level: decisions. Human decision: yes; this is a manual check: the task feed will show the line “Claimed by an agent through Osina CLI (key …); you did not confirm this”.  
-The person checked the criterion on their own environment and it matches. “Does not match” is a comment to the Developer: osina task review return (on the “Your check is needed” card).  
+The person checked the criterion on their own environment and it matches. The server takes only “Matches” here. “Does not match” is comments to the Developer that name the criterion: osina task review return <task> "<what does not match>" --criterion <id> on the “Your check is needed” card, osina task return <task> "<what does not match>" --criterion <id> at Gate 4.  
 Only a criterion the person checks, on the current contract of an open task; otherwise the server refuses (exit code 3). In --json: criterionId, verdict.  
 
 ```sh
@@ -1624,6 +1624,7 @@ osina task start <task> [flags]
 ```
 
 Key level: work. Human decision: no (starts work; the result still goes through the gates).  
+Only a task taken from a tracker, not closed there and not started yet (osina task attention offers osina task start); otherwise exit code 3 task-start-ignored. --dry-run answers the same: it says why the task would not start, with the same exit code.  
 The server reads the issue from the tracker again; a closed one is not started. The “Launch” step must be done (exit code 3 launch-step-pending). Then: osina task wait <task>.  
 --json: the server response as is ("unpinned": true): started, closed, failed, ignored.  
 
@@ -1635,6 +1636,7 @@ osina task start 3f9a1c07 --dry-run
 | Flag | What it sets |
 |---|---|
 | `--task <task>` | Task (instead of the argument) |
+| `--project <project>` | Project for a short task id (otherwise OSINA_PROJECT or the folder link) |
 
 ## Gate 1: contract
 
@@ -2437,7 +2439,7 @@ osina project passport confirm --project super-cats-site --expect <state-token> 
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
 | `--run <run>` | The project conversation whose feed gets the “passport confirmed” mark (as from the chat in the browser) |
-| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view or of the section view named in the help: every project view gives the same project token). Required with --yes and without a terminal |
 
 ### `osina project repo list`
 
@@ -2775,7 +2777,7 @@ osina project launch confirm --project super-cats-site --expect <state-token> --
 | Flag | What it sets |
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
-| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view or of the section view named in the help: every project view gives the same project token). Required with --yes and without a terminal |
 
 ### `osina project acceptance view`
 
@@ -2858,7 +2860,7 @@ osina project acceptance confirm --variant none --risk-accepted --expect <state-
 | `--ci-unreadable-accepted` | Agree that the system does not read the CI result |
 | `--risk-accepted` | Accept the method's risk (none: no screen check) |
 | `--merge-at <gate2|manual>` | When to merge (for their preview) |
-| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view or of the section view named in the help: every project view gives the same project token). Required with --yes and without a terminal |
 
 ### `osina project docs list`
 
@@ -3368,7 +3370,7 @@ osina project check-setup refuse [<project>] [flags]
 
 Key level: decisions. Human decision: yes, this is a human decision. Changes who decides: yes.  
 Manual QA is not called for the project's tasks, the tasks say “the check is turned off in the project”, autotests keep working; tasks waiting for “Where to check” continue without a manual check.  
-Only on what you saw: --expect <state-token> (the expect field of osina project check-setup view); required without a terminal and with --yes.  
+Only on what you saw: --expect <state-token> (the expect field of osina project check-setup view or of osina project view: the same project token); required without a terminal and with --yes.  
 
 ```sh
 osina project check-setup refuse --project super-cats-site --dry-run
@@ -3378,7 +3380,7 @@ osina project check-setup refuse --project super-cats-site --expect <state-token
 | Flag | What it sets |
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
-| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view or of the section view named in the help: every project view gives the same project token). Required with --yes and without a terminal |
 | `--undo` | Turn it off: tasks are checked by a person again |
 
 ### `osina project check-instruction view`
@@ -3390,6 +3392,10 @@ osina project check-instruction view [<project>] [flags]
 ```
 
 Key level: read. Human decision: no (view only).  
+Per program: its state (confirmed, draft, not written) and its sections. A server has run and database; a site has run and loginPath; “other” has run; Android, iOS and autotests have none.  
+  run — how to start the program for the check (a command or steps).  
+  database — the database for the check: the name of a project access entry (osina project secret list) or “comes up with the launch”; never an address with a password.  
+  loginPath — where QA signs in (a page path, e.g. /login).  
 The draft takes effect for the roles after the person's confirmation: osina project check-instruction confirm (a human decision).  
 --json: the server response as is ("unpinned": true) and expect, the project state token for the confirmation.  
 
@@ -3411,7 +3417,7 @@ osina project check-instruction confirm [<project>] [flags]
 
 Key level: decisions. Human decision: yes, this is a human decision. Changes who decides: yes.  
 What osina project check-instruction view shows (the draft, otherwise the confirmed text) becomes the instruction QA uses. To change a section first: osina help project check-instruction view.  
-Only on what you saw: --expect <state-token> (the expect field of osina project check-instruction view); required without a terminal and with --yes.  
+Only on what you saw: --expect <state-token> (the expect field of osina project check-instruction view or of osina project view: the same project token); required without a terminal and with --yes.  
 
 ```sh
 osina project check-instruction confirm --project super-cats-site --dry-run
@@ -3421,7 +3427,7 @@ osina project check-instruction confirm --project super-cats-site --expect <stat
 | Flag | What it sets |
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
-| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view or of the section view named in the help: every project view gives the same project token). Required with --yes and without a terminal |
 
 ### `osina project acceptance staging-wait`
 
@@ -3455,8 +3461,8 @@ osina project launch decline [<project>] [flags]
 ```
 
 Key level: decisions. Human decision: yes, this is a human decision.  
-Without a launch here there is no preview of the project and no checks that need it; tasks can be created. The project already launched: exit code 3 launch-step-already-launched. To confirm instead: osina project launch confirm.  
-Only on what you saw: --expect <state-token> (the expect field of osina project launch view); required without a terminal and with --yes.  
+Without a launch here there is no preview of the project and no checks that need it; tasks can be created. The project already launched: exit code 3 launch-step-already-launched (--dry-run says the same). To confirm instead: osina project launch confirm.  
+Only on what you saw: --expect <state-token> (the expect field of osina project launch view or of osina project view: the same project token); required without a terminal and with --yes.  
 
 ```sh
 osina project launch decline --project super-cats-site --dry-run
@@ -3466,7 +3472,7 @@ osina project launch decline --project super-cats-site --reason "Runs only on th
 | Flag | What it sets |
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
-| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view or of the section view named in the help: every project view gives the same project token). Required with --yes and without a terminal |
 | `--reason <why>` | Why the project is not launched here (optional) |
 
 ### `osina project claude key-set`
@@ -3843,7 +3849,7 @@ All `error.code` values (476) are the same for the server and the program: Latin
 | `bad-token` | 2 | may change | the repository access key has the wrong format | A GitHub key github_pat_… or ghp_… is needed. Ask the person for a fine-grained GitHub token (github_pat_…) with access to every repository it should cover, Repository permissions: Contents — Read and write; Pull requests — Read and write; Workflows — Read and write (otherwise GitHub rejects pushing branches that touch .github/workflows); Actions, Commit statuses, Deployments — Read-only; Metadata — Read-only (automatic). Or a classic token (ghp_…) with the repo scope (wider: all the person's repositories). The token goes only as a file or stdin (--from-file <file>), or the person enters it on the settings page in the browser; never paste it into the chat. |
 | `bad-ttl` | 2 | may change | invalid key lifetime | A key lifetime is a number of days, no more than allowed |
 | `bad-variant` | 2 | may change | unknown option | Fix the call using the help: osina help <command> |
-| `bad-verdict` | 2 | may change | unknown “Matches / Does not match” mark | Check the request body |
+| `bad-verdict` | 2 | may change | a criterion is marked only “Matches” here; “Does not match” goes as comments when returning the task | osina task review return <task> "<what does not match>" --criterion <id> --expect <state-token> |
 | `bad-verifier` | 2 | may change | the program's sign-in secret has the wrong format | Start signing in again: osina login |
 | `bad-version-check` | 2 | may change | the version check is set wrong | Check the request body |
 | `before-gate2-required` | 8 | may change | the PR has not passed Gate 2; merging it now needs the person's separate consent (--before-gate2) | Merge before Gate 2 only if the person decided so: repeat with --before-gate2; otherwise wait for the person's Gate 2 decision: osina task wait <task> |

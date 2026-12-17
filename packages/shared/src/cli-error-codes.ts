@@ -377,7 +377,7 @@ const HANDLER_CODES: Readonly<Record<string, CliErrorCodeInfo>> = {
   "bad-task-ids": s(E.usage, "invalid list of tasks", "Check the task ids: osina task list"),
   "bad-token": s(E.usage, "the repository access key has the wrong format", `A GitHub key github_pat_… or ghp_… is needed. ${GITHUB_TOKEN_NEXT_NEUTRAL_EN}`),
   "bad-ttl": s(E.usage, "invalid key lifetime", "A key lifetime is a number of days, no more than allowed"),
-  "bad-verdict": s(E.usage, "unknown “Matches / Does not match” mark", "Check the request body"),
+  "bad-verdict": s(E.usage, "a criterion is marked only “Matches” here; “Does not match” goes as comments when returning the task", "osina task review return <task> \"<what does not match>\" --criterion <id> --expect <state-token>"),
   "bad-version-check": s(E.usage, "the version check is set wrong", "Check the request body"),
   "bulk-start-needs-parallel": s(E.refused, "starting several tasks at once is turned off on the server", "Start tasks one at a time"),
   "busy": s(E.unavailable, "the server is busy with this operation", LATER),

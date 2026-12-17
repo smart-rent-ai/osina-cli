@@ -46,8 +46,15 @@ export const PROJECT_EXPECT_FLAG: FlagSpec = {
   name: "expect",
   type: "string",
   value: "<state-token>",
-  help: "The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal",
+  help: "The state token of the project you read (the expect field of osina project view or of the section view named in the help: every project view gives the same project token). Required with --yes and without a terminal",
 }
+/**
+ * Откуда брать `--expect` решения по проекту — словами справки. Сервер сверяет
+ * один отпечаток проекта (`cliProjectExpectOf`), его отдаёт каждый просмотр из
+ * `CLI_PROJECT_EXPECT_VIEWS`; справка команды и флаг называют один источник
+ * (живой проход 0.14.6: справка `launch decline` и её флаг расходились).
+ */
+export const PROJECT_EXPECT_SOURCE = (view: string): string => `the expect field of ${view} or of osina project view: the same project token`
 export const NOT_SECRET_FLAG: FlagSpec = { name: "not-a-secret", type: "boolean", help: "“This is not a password” after a secret-in-text refusal (the person decides)" }
 
 /** Что задача и ключ знают до решения: задача, «что нужно», уровень ключа. */
