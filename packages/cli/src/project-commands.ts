@@ -2654,6 +2654,531 @@ const attachmentAdd = uploadCommand(
   "To attach a file to a message right away, it is simpler: osina task say <task> \"…\" --attach <file>.",
 )
 
+// ── «Где проверять», инструкция проверки, ожидание выкладки ─────────────
+
+const CHECK_SETUP_STATUS: Readonly<Record<string, string>> = { running: "running", ok: "passed", failed: "failed" }
+
+const checkSetupView: Command = {
+  words: ["project", "check-setup", "view"],
+  summary: "“Where to check”: whether the project has a test environment (stand) and a launch here, or is marked as not checked",
+  flags: [PROJECT_FLAG],
+  maxPositionals: 0,
+  action: "project.check-setup.view",
+  details: () =>
+    [
+      levelLines("project.check-setup.view"),
+      "A task waits for this setup when it has nowhere to be checked (the “Set up where to check” stop). Two ways out: save the latest passed test-environment check as the stand (osina project check-setup stand, settings key) or mark the project as not checked by a person (osina project check-setup refuse, a human decision); the launch here is the “Launch” step (osina project launch view).",
+      "--json: the server response as is (\"unpinned\": true) and expect, the project state token for check-setup refuse.",
+    ].join("\n"),
+  examples: ["osina project check-setup view --project super-cats-site"],
+  run: async (ctx) => {
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    const v = obj((await call(sess, "project.check-setup.view", { project: id })).body)
+    if (ctx.out.json) return jsonBody(ctx, v)
+    const stand = isRecord(v.stand) ? v.stand : null
+    const latest = isRecord(v.latestStandCheck) ? v.latestStandCheck : null
+    ctx.out.data(
+      [
+        v.applies === false ? "The project follows the earlier check rules; “Where to check” does not apply." : "“Where to check”:",
+        `  Launch here: ${v.localLaunch === true ? "set up" : "not set up (osina project launch view)"}`,
+        `  Test environment (stand): ${stand === null ? "none" : `${FOREIGN_MARK}${foreignInline(str(stand.url, "—"))}`}`,
+        ...(latest === null ? [] : [`  Latest test-environment check: ${CHECK_SETUP_STATUS[str(latest.status)] ?? str(latest.status)} (${str(latest.checkId)})`]),
+        `  Not checked by a person: ${v.refused === true ? `yes${v.refusedByWay === true ? " (by the acceptance method)" : ""}` : "no"}`,
+        ...(latest !== null && latest.status === "ok" && (stand === null || stand.checkId !== latest.checkId) ? [`Save it as the stand: osina project check-setup stand --project ${id}`] : []),
+      ].join("\n"),
+    )
+    return EXIT.ok
+  },
+}
+
+const checkSetupStand: Command = {
+  words: ["project", "check-setup", "stand"],
+  summary: "Save the latest passed test-environment check as the stand for checking tasks",
+  flags: [PROJECT_FLAG, { name: "check", type: "string", value: "<id>", help: "The check to save (otherwise the latest test-environment check, if it passed)" }],
+  maxPositionals: 0,
+  action: "project.check-setup.stand",
+  supportsDryRun: true,
+  details: () =>
+    [
+      levelLines("project.check-setup.stand"),
+      "Only the latest test-environment check of the project, and only if it passed; otherwise exit code 3 check-setup-stand-not-latest-ok. The acceptance method does not change. Tasks waiting for “Where to check” continue on their own.",
+      "--json: the “Where to check” state after saving, as the server sent it (\"unpinned\": true).",
+    ].join("\n"),
+  examples: ["osina project check-setup stand --project super-cats-site --dry-run", "osina project check-setup stand --project super-cats-site --check <id>"],
+  run: async (ctx) => {
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    early(sess, "project.check-setup.stand")
+    let checkId = flagString(ctx.values, "check")
+    if (checkId === undefined) {
+      const latest = obj(obj((await call(sess, "project.check-setup.view", { project: id })).body).latestStandCheck)
+      if (latest.status !== "ok" || str(latest.checkId) === "") {
+        throw new CliError({ code: "check-setup-stand-not-latest-ok", exit: EXIT.refused, message: "The project has no passed test-environment check to save as the stand", next: `See: osina project check-setup view --project ${id}` })
+      }
+      checkId = str(latest.checkId)
+    }
+    if (flagBool(ctx.values, "dry-run")) {
+      const plan = { dryRun: true, action: "project.check-setup.stand", projectId: id, body: { checkId } }
+      if (ctx.out.json) ctx.out.jsonOk(plan, false)
+      else ctx.out.data(`Dry run: nothing was saved. The check ${checkId} would become the stand of project ${short(id)}.`)
+      return EXIT.ok
+    }
+    const res = obj((await call(sess, "project.check-setup.stand", { project: id }, { body: { checkId } })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data(["The stand is saved; tasks waiting for “Where to check” continue on their own.", `See: osina project check-setup view --project ${id}`].join("\n"))
+    return EXIT.ok
+  },
+}
+
+const checkSetupRefuse: Command = {
+  words: ["project", "check-setup", "refuse"],
+  summary: "“This project is not checked by a person”: turn it on (or off with --undo) — a human decision",
+  flags: [PROJECT_FLAG, PROJECT_EXPECT_FLAG, { name: "undo", type: "boolean", help: "Turn it off: tasks are checked by a person again" }],
+  maxPositionals: 0,
+  action: "project.check-setup.refuse",
+  supportsDryRun: true,
+  details: () =>
+    [
+      levelLines("project.check-setup.refuse"),
+      "Manual QA is not called for the project's tasks, the tasks say “the check is turned off in the project”, autotests keep working; tasks waiting for “Where to check” continue without a manual check.",
+      "Only on what you saw: --expect <state-token> (the expect field of osina project check-setup view); required without a terminal and with --yes.",
+    ].join("\n"),
+  examples: ["osina project check-setup refuse --project super-cats-site --dry-run", "osina project check-setup refuse --project super-cats-site --expect <state-token> --yes"],
+  run: async (ctx) => {
+    const refused = !flagBool(ctx.values, "undo")
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    const view = obj((await call(sess, "project.check-setup.view", { project: id }).catch(() => null))?.body)
+    if (flagBool(ctx.values, "dry-run")) {
+      const plan = { dryRun: true, action: "project.check-setup.refuse", humanDecision: true, level: "decisions", refusedNow: view.refused === true, body: { refused }, expect: expectIn(view) }
+      if (ctx.out.json) ctx.out.jsonOk(plan, false)
+      else ctx.out.data([`Dry run: nothing was changed. “Not checked by a person” would be ${refused ? "turned on" : "turned off"} (now: ${view.refused === true ? "on" : "off"}).`, ...(expectIn(view) === null ? [] : [`Decide on what you read: --expect ${expectIn(view) ?? ""}`])].join("\n"))
+      return EXIT.ok
+    }
+    await earlyDecision(sess, "project.check-setup.refuse")
+    const { query, what } = projectExpect(ctx, "project.check-setup.refuse", id, expectIn(view), `${refused ? "Turn on" : "Turn off"} “This project is not checked by a person” for project ${short(id)}`, `Now: ${view.refused === true ? "on" : "off"}.`)
+    await confirm(ctx, what)
+    const res = obj((await call(sess, "project.check-setup.refuse", { project: id }, { body: { refused }, query })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    // Что сервер записал на деле, а не что просили (отказ, заданный способом приёмки, переключателем не снять).
+    const now = res.refused === true
+    ctx.out.data(
+      now
+        ? `The project is not checked by a person${res.refusedByWay === true ? " (set by the acceptance method, the switch does not change it)" : ""}; waiting tasks continue without a manual check.`
+        : "Tasks of the project are checked by a person.",
+    )
+    return EXIT.ok
+  },
+}
+
+/** Раздел инструкции программы для подтверждения: только поля, которые принимает сервер. */
+const instructionFields = (raw: unknown): Rec => {
+  const f = obj(raw)
+  return { ...(typeof f.run === "string" ? { run: f.run } : {}), ...(f.database === undefined ? {} : { database: f.database }), ...(typeof f.loginPath === "string" ? { loginPath: f.loginPath } : {}) }
+}
+
+const instructionLines = (label: string, raw: unknown): readonly string[] => {
+  if (!isRecord(raw)) return []
+  const f = instructionFields(raw)
+  const db = obj(f.database)
+  return [
+    `    ${label}:`,
+    ...(typeof f.run === "string" ? [`      How to start: ${FOREIGN_MARK}${foreignInline(f.run)}`] : []),
+    ...(f.database === undefined ? [] : [`      Database: ${db.kind === "launch" ? "comes up with the launch" : `access entry ${str(db.name)}`}`]),
+    ...(typeof f.loginPath === "string" ? [`      Where to sign in: ${FOREIGN_MARK}${foreignInline(f.loginPath)}`] : []),
+  ]
+}
+
+const checkInstructionView: Command = {
+  words: ["project", "check-instruction", "view"],
+  summary: "Check instruction: per program, how to start it, the database and where to sign in (confirmed and draft)",
+  flags: [PROJECT_FLAG],
+  maxPositionals: 0,
+  action: "project.check-instruction.view",
+  details: () =>
+    [
+      levelLines("project.check-instruction.view"),
+      "The draft takes effect for the roles after the person's confirmation: osina project check-instruction confirm (a human decision).",
+      "--json: the server response as is (\"unpinned\": true) and expect, the project state token for the confirmation.",
+    ].join("\n"),
+  examples: ["osina project check-instruction view --project super-cats-site"],
+  run: async (ctx) => {
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    const v = obj((await call(sess, "project.check-instruction.view", { project: id })).body)
+    if (ctx.out.json) return jsonBody(ctx, v)
+    const programs = arr(v.programs).map(obj)
+    ctx.out.data(
+      programs.length === 0
+        ? "The project has no programs for the check instruction."
+        : [
+            ...programs.flatMap((p) => [`  ${str(p.id)} (${str(p.kind)}) ${FOREIGN_MARK}${foreignInline(str(p.name))}`, ...instructionLines("confirmed", p.confirmed), ...instructionLines("draft", p.draft)]),
+            ...(programs.some((p) => isRecord(p.draft)) ? [`The draft takes effect after: osina project check-instruction confirm --project ${id}`] : []),
+          ].join("\n"),
+    )
+    return EXIT.ok
+  },
+}
+
+const checkInstructionConfirm: Command = {
+  words: ["project", "check-instruction", "confirm"],
+  summary: "Confirm the check instruction as it is now (drafts included) — a human decision",
+  flags: [PROJECT_FLAG, PROJECT_EXPECT_FLAG],
+  maxPositionals: 0,
+  action: "project.check-instruction.confirm",
+  supportsDryRun: true,
+  details: () =>
+    [
+      levelLines("project.check-instruction.confirm"),
+      "What osina project check-instruction view shows (the draft, otherwise the confirmed text) becomes the instruction QA uses. To change a section first: osina help project check-instruction view.",
+      "Only on what you saw: --expect <state-token> (the expect field of osina project check-instruction view); required without a terminal and with --yes.",
+    ].join("\n"),
+  examples: ["osina project check-instruction confirm --project super-cats-site --dry-run", "osina project check-instruction confirm --project super-cats-site --expect <state-token> --yes"],
+  run: async (ctx) => {
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    const view = obj((await call(sess, "project.check-instruction.view", { project: id })).body)
+    const programs = arr(view.programs)
+      .map(obj)
+      .map((p) => ({ programId: str(p.id), ...instructionFields(isRecord(p.draft) ? p.draft : p.confirmed), draftSeenAt: typeof p.updatedAt === "string" ? p.updatedAt : null }))
+    if (programs.length === 0) throw usageError("The project has no programs for the check instruction: nothing to confirm", "project check-instruction confirm", "nothing-to-update")
+    if (flagBool(ctx.values, "dry-run")) {
+      const plan = { dryRun: true, action: "project.check-instruction.confirm", humanDecision: true, level: "decisions", body: { programs }, expect: expectIn(view) }
+      if (ctx.out.json) ctx.out.jsonOk(plan, false, ["body.programs[].run", "body.programs[].loginPath", "body.programs[].database.name"])
+      else ctx.out.data([`Dry run: nothing was confirmed. The instruction of ${programs.length} ${programs.length === 1 ? "program" : "programs"} would take effect as osina project check-instruction view shows it.`, ...(expectIn(view) === null ? [] : [`Decide on what you read: --expect ${expectIn(view) ?? ""}`])].join("\n"))
+      return EXIT.ok
+    }
+    await earlyDecision(sess, "project.check-instruction.confirm")
+    const { query, what } = projectExpect(ctx, "project.check-instruction.confirm", id, expectIn(view), `Confirm the check instruction of project ${short(id)} (${programs.length} ${programs.length === 1 ? "program" : "programs"})`, "As osina project check-instruction view shows it.")
+    await confirm(ctx, what)
+    const res = obj((await call(sess, "project.check-instruction.confirm", { project: id }, { body: { programs }, query })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data("The check instruction is confirmed; QA uses it from now on.")
+    return EXIT.ok
+  },
+}
+
+const stagingWait: Command = {
+  words: ["project", "acceptance", "staging-wait"],
+  summary: "How long a check waits for the deployment to the test environment before it stops",
+  flags: [PROJECT_FLAG, { name: "minutes", type: "string", value: "<minutes>", help: "From 10 to 1440" }, { name: "default", type: "boolean", help: "Back to the default wait" }],
+  maxPositionals: 0,
+  action: "project.acceptance.staging-wait",
+  details: () =>
+    [
+      levelLines("project.acceptance.staging-wait"),
+      "Changes only the wait in the passport “Acceptance” section; the acceptance method stays confirmed. Without the section: exit code 3 acceptance-section-missing.",
+      "--json: the server response as is (\"unpinned\": true).",
+    ].join("\n"),
+  examples: ["osina project acceptance staging-wait --project super-cats-site --minutes 90", "osina project acceptance staging-wait --default"],
+  run: async (ctx) => {
+    const raw = flagString(ctx.values, "minutes")
+    const reset = flagBool(ctx.values, "default")
+    if ((raw === undefined) === !reset) throw usageError("Choose one: --minutes <10-1440> or --default", "project acceptance staging-wait", "missing-param")
+    const minutes = raw === undefined ? null : Number(raw)
+    if (minutes !== null && (!Number.isInteger(minutes) || minutes < 10 || minutes > 1440)) throw usageError(`--minutes is a whole number from 10 to 1440, not ${raw ?? ""}`, "project acceptance staging-wait", "invalid-body")
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    early(sess, "project.acceptance.staging-wait")
+    const res = obj((await call(sess, "project.acceptance.staging-wait", { project: id }, { body: { minutes } })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data(minutes === null ? "The deployment wait is back to the default." : `A check now waits for the deployment up to ${minutes} minutes.`)
+    return EXIT.ok
+  },
+}
+
+const launchDecline: Command = {
+  words: ["project", "launch", "decline"],
+  summary: "Decline launching the project here and go on without the “Launch” step (a human decision)",
+  flags: [PROJECT_FLAG, PROJECT_EXPECT_FLAG, { name: "reason", type: "string", value: "<why>", help: "Why the project is not launched here (optional)" }],
+  maxPositionals: 0,
+  action: "project.launch.decline",
+  supportsDryRun: true,
+  details: () =>
+    [
+      levelLines("project.launch.decline"),
+      "Without a launch here there is no preview of the project and no checks that need it; tasks can be created. The project already launched: exit code 3 launch-step-already-launched. To confirm instead: osina project launch confirm.",
+      "Only on what you saw: --expect <state-token> (the expect field of osina project launch view); required without a terminal and with --yes.",
+    ].join("\n"),
+  examples: ["osina project launch decline --project super-cats-site --dry-run", 'osina project launch decline --project super-cats-site --reason "Runs only on the customer\'s servers" --expect <state-token> --yes'],
+  run: async (ctx) => {
+    const reason = flagString(ctx.values, "reason")
+    const body = reason === undefined ? {} : { reason }
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    const step = obj((await call(sess, "project.launch.view", { project: id }).catch(() => null))?.body)
+    if (flagBool(ctx.values, "dry-run")) {
+      const plan = { dryRun: true, action: "project.launch.decline", humanDecision: true, level: "decisions", state: step.state ?? null, body, expect: expectIn(step) }
+      if (ctx.out.json) ctx.out.jsonOk(plan, false)
+      else ctx.out.data([`Dry run: nothing was declined. The “Launch” step now: ${STEP_WORD[str(step.state)] ?? str(step.state)}.`, ...(expectIn(step) === null ? [] : [`Decide on what you read: --expect ${expectIn(step) ?? ""}`])].join("\n"))
+      return EXIT.ok
+    }
+    await earlyDecision(sess, "project.launch.decline")
+    const { query, what } = projectExpect(ctx, "project.launch.decline", id, expectIn(step), `Decline launching project ${short(id)} here`, `The “Launch” step now: ${STEP_WORD[str(step.state)] ?? str(step.state)}.`)
+    await confirm(ctx, what)
+    const res = obj((await call(sess, "project.launch.decline", { project: id }, { body, query })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data(`“Launch” step: ${STEP_WORD[str(res.state)] ?? (str(res.state) === "" ? "declined" : str(res.state))}. Tasks can be created: osina task create --project ${id}`)
+    return EXIT.ok
+  },
+}
+
+// ── Ключи подписки Claude и личный ключ GitHub ──────────────────────────
+
+const claudeKeySet: Command = {
+  words: ["project", "claude", "key-set"],
+  summary: "Set the project's Claude subscription key (only as a file)",
+  flags: [
+    PROJECT_FLAG,
+    { ...SECRET_FILE, help: "Claude subscription key (or an Anthropic API key), only as a file; - reads stdin" },
+    { name: "acknowledge-api-billing", type: "boolean", help: "The key is an API key: the person agrees that tasks are billed through the API" },
+    { name: "monthly-cap", type: "string", value: "<usd>", help: "Monthly spend cap of the key, in dollars" },
+  ],
+  maxPositionals: 1,
+  action: "project.claude.key-set",
+  details: () =>
+    [
+      levelLines("project.claude.key-set"),
+      "The roles of the project's tasks run on this key. The key goes only as a file or via stdin; as an argument, exit code 2 secret-as-argument. The output never has it.",
+      "An API key (not a subscription) needs the person's consent to API billing: --acknowledge-api-billing (otherwise exit code 2 api-billing-ack-required). The consent is the person's decision about money: with it the command needs a key with both the settings and the decisions rights; give it only when the person said so.",
+    ].join("\n"),
+  examples: ["osina project claude key-set --project super-cats-site --from-file ~/.secrets/claude-key"],
+  run: async (ctx) => {
+    const extra = ctx.positionals[0]
+    // Похожее на ключ Claude — секрет аргументом; иначе это, вероятнее всего, проект не на своём месте.
+    if (extra !== undefined && !/^sk-/i.test(extra.trim())) {
+      throw usageError(`The project goes in --project, not as an argument: osina project claude key-set --project ${foreignInline(extra)} --from-file <file>`, "project claude key-set", "invalid-args")
+    }
+    refuseSecretPositionals(ctx, "project claude key-set", 0)
+    const capRaw = flagString(ctx.values, "monthly-cap")
+    const cap = capRaw === undefined ? undefined : Number(capRaw)
+    if (cap !== undefined && (!Number.isFinite(cap) || cap <= 0)) throw usageError(`--monthly-cap is a number of dollars above 0, not ${capRaw ?? ""}`, "project claude key-set", "invalid-body")
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    // Согласие платить через API поднимает уровень до «решений» (условие по телу) — отказ до чтения секрета.
+    const ack = flagBool(ctx.values, "acknowledge-api-billing") ? { acknowledgeApiBilling: true } : {}
+    early(sess, "project.claude.key-set", ack)
+    const key = await readSecret(ctx, "project claude key-set", { what: "Claude key" })
+    const body = { key, ...ack, ...(cap === undefined ? {} : { monthlyCapUsd: cap }) }
+    const res = obj((await call(sess, "project.claude.key-set", { project: id }, { body })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data("The project's Claude key is set. The value is not shown. Retry what failed: osina task attention <task>")
+    return EXIT.ok
+  },
+}
+
+const meClaudeTokenSet: Command = {
+  words: ["me", "claude-token-set"],
+  summary: "Set your personal Claude subscription key (only as a file)",
+  flags: [{ ...SECRET_FILE, help: "Claude subscription key, only as a file; - reads stdin" }],
+  maxPositionals: 1,
+  action: "me.claude-token-set",
+  details: () =>
+    [
+      levelLines("me.claude-token-set"),
+      "Your tasks run on this key when the project has no key of its own. Anthropic checks the key before it is saved: not accepted, exit code 2. The key goes only as a file or via stdin; as an argument, exit code 2 secret-as-argument.",
+      "In --json: set, verified (false: Anthropic did not answer, the key is saved unchecked).",
+    ].join("\n"),
+  examples: ["osina me claude-token-set --from-file ~/.secrets/claude-token"],
+  run: async (ctx) => {
+    refuseSecretPositionals(ctx, "me claude-token-set", 0)
+    const sess = await openSession(ctx)
+    early(sess, "me.claude-token-set")
+    const token = await readSecret(ctx, "me claude-token-set", { what: "Claude key" })
+    const res = obj((await call(sess, "me.claude-token-set", {}, { body: { token } })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data(`Your Claude key is set${res.verified === false ? "; Anthropic did not answer, so it is saved unchecked" : ""}. The value is not shown.`)
+    return EXIT.ok
+  },
+}
+
+const meGithubTokenSet: Command = {
+  words: ["me", "github-token-set"],
+  summary: "Set your personal GitHub key for all your projects (only as a file)",
+  flags: [{ ...SECRET_FILE, help: "GitHub key (ghp_…, github_pat_…), only as a file; - reads stdin" }],
+  maxPositionals: 1,
+  action: "me.github-token-set",
+  details: () =>
+    [
+      levelLines("me.github-token-set"),
+      "Projects without their own GitHub access publish with this key. The key goes only as a file or via stdin; as an argument, exit code 2 secret-as-argument. For one project only: osina project github set --token.",
+      `${GITHUB_TOKEN_KINDS_EN} In --json: tokenKind, projectsChecked, projectsGranted.`,
+    ].join("\n"),
+  examples: ["osina me github-token-set --from-file ~/.secrets/gh-token"],
+  run: async (ctx) => {
+    refuseSecretPositionals(ctx, "me github-token-set", 0)
+    const sess = await openSession(ctx)
+    early(sess, "me.github-token-set")
+    const token = await readSecret(ctx, "me github-token-set", { what: "GitHub key" })
+    const res = obj((await call(sess, "me.github-token-set", {}, { body: { token } })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data(`Your GitHub key is set${str(res.tokenKind) === "" ? "" : ` (${str(res.tokenKind)})`}; it works for ${str(res.projectsGranted, "?")} of ${str(res.projectsChecked, "?")} projects. The value is not shown.`)
+    return EXIT.ok
+  },
+}
+
+// ── Задачи из трекера: выбрать, взять, запустить ────────────────────────
+
+const SOURCES = ["linear", "jira"] as const
+const TEAM_FLAG: FlagSpec = { name: "team", type: "string", value: "<team>", help: "Tracker team (in Jira, a Jira project): an id from the teams list" }
+const LINEAR_PROJECT_FLAG: FlagSpec = { name: "linear-project", type: "string", value: "<id>", help: "Linear project filter (optional)" }
+const CURSOR_FLAG: FlagSpec = { name: "cursor", type: "string", value: "<cursor>", help: "Next page (nextCursor of the previous page)" }
+
+const importRead = (action: string, summary: string, opts: { readonly team?: boolean; readonly linearProject?: boolean; readonly cursor?: boolean; readonly lines: (b: Rec) => readonly string[]; readonly next: string }): Command => {
+  const words = action.split(".")
+  const name = words.join(" ")
+  return {
+    words,
+    summary,
+    flags: [
+      PROJECT_FLAG,
+      ...(opts.team === true ? [TEAM_FLAG] : []),
+      ...(opts.linearProject === true ? [LINEAR_PROJECT_FLAG] : []),
+      ...(opts.cursor === true ? [CURSOR_FLAG] : []),
+    ],
+    maxPositionals: 0,
+    action,
+    details: () => [levelLines(action), opts.next, "--json: the server response as is (\"unpinned\": true)."].join("\n"),
+    examples: [`osina ${name} --project super-cats-site${opts.team === true ? " --team <team>" : ""}`],
+    run: async (ctx) => {
+      const team = flagString(ctx.values, "team")
+      if (opts.team === true && (team === undefined || team === "")) throw usageError("--team <team> is required", name, "missing-param")
+      const sess = await openSession(ctx)
+      const id = await project(ctx, sess)
+      const query = new URLSearchParams()
+      if (team !== undefined) query.set("teamId", team)
+      const lp = flagString(ctx.values, "linear-project")
+      if (lp !== undefined) query.set("projectId", lp)
+      const cursor = flagString(ctx.values, "cursor")
+      if (cursor !== undefined) query.set("cursor", cursor)
+      const b = obj((await call(sess, action, { project: id }, { query })).body)
+      if (ctx.out.json) return jsonBody(ctx, b)
+      ctx.out.data(opts.lines(b).join("\n"))
+      return EXIT.ok
+    },
+  }
+}
+
+const idNameLines = (rows: readonly unknown[], empty: string): readonly string[] =>
+  rows.length === 0 ? [empty] : rows.map(obj).map((r) => `  ${str(r.id)}  ${FOREIGN_MARK}${foreignInline(str(r.name, str(r.key)))}`)
+
+const issueLines = (b: Rec): readonly string[] => {
+  const issues = arr(b.issues).map(obj)
+  return [
+    ...(issues.length === 0
+      ? ["No open issues."]
+      : issues.map((i) => `  ${str(i.id)}${str(i.importedTaskId) === "" ? "" : ` already taken: task ${short(str(i.importedTaskId))}`}${i.suspectedSecret === true ? " (looks like it holds a password)" : ""}  ${FOREIGN_MARK}${foreignInline(`${str(i.identifier)} [${str(i.stateName, "—")}] ${str(i.title)}`)}`)),
+    ...(str(b.nextCursor) === "" ? [] : [`More: the same command with --cursor ${str(b.nextCursor)}`]),
+  ]
+}
+
+const importList = importRead("project.import.list", "Tasks already taken from a tracker (Linear, Jira) into the project", {
+  lines: (b) => {
+    const rows = arr(b.tasks).map(obj)
+    return rows.length === 0 ? ["No tasks taken from a tracker."] : rows.map((r) => `  ${str(r.taskId)}  ${str(r.source)} ${typeof r.startedAt === "string" ? "started" : "not started"}  ${FOREIGN_MARK}${foreignInline(str(r.identifier))}`)
+  },
+  next: "A task taken but not started is started with osina task start <task>.",
+})
+const linearTeams = importRead("project.import.linear-teams", "Linear teams to take tasks from", { lines: (b) => idNameLines(arr(b.teams), "No Linear teams."), next: "Then: osina project import linear-issues --team <team>." })
+const linearProjects = importRead("project.import.linear-projects", "Linear projects of a team (a filter for the issues)", { team: true, lines: (b) => idNameLines(arr(b.projects), "No Linear projects."), next: "Then: osina project import linear-issues --team <team> --linear-project <id>." })
+const linearIssues = importRead("project.import.linear-issues", "Open Linear issues of a team to choose from", { team: true, linearProject: true, cursor: true, lines: issueLines, next: "Take the chosen ones: osina project import run --source linear --issue <id>." })
+const jiraTeams = importRead("project.import.jira-teams", "Jira projects to take tasks from", { lines: (b) => idNameLines(arr(b.teams), "No Jira projects."), next: "Then: osina project import jira-issues --team <team>." })
+const jiraIssues = importRead("project.import.jira-issues", "Open Jira issues of a Jira project to choose from", { team: true, cursor: true, lines: issueLines, next: "Take the chosen ones: osina project import run --source jira --issue <id>." })
+
+const importRun: Command = {
+  words: ["project", "import", "run"],
+  summary: "Take the chosen tracker issues into the project as tasks (they do not start yet)",
+  flags: [
+    PROJECT_FLAG,
+    { name: "source", type: "string", value: "<linear|jira>", help: "Tracker" },
+    { name: "issue", type: "string", multiple: true, value: "<id>", help: "Tracker issue id (from the issues list), may be repeated" },
+  ],
+  maxPositionals: 0,
+  action: "project.import.run",
+  supportsDryRun: true,
+  details: () =>
+    [
+      levelLines("project.import.run"),
+      "The server reads each issue from the tracker again; closed and missing ones are skipped. The taken tasks wait for a start: osina task start <task>.",
+      "--json: the server response as is (\"unpinned\": true).",
+    ].join("\n"),
+  examples: ["osina project import run --project super-cats-site --source linear --issue <id> --dry-run"],
+  run: async (ctx) => {
+    const source = flagString(ctx.values, "source")
+    if (source !== "linear" && source !== "jira") throw usageError(`--source is one of: ${SOURCES.join(", ")}`, "project import run", "missing-param")
+    const issueIds = flagList(ctx.values, "issue").map((x) => x.trim()).filter((x) => x !== "")
+    if (issueIds.length === 0) throw usageError("At least one --issue <id> is required", "project import run", "missing-param")
+    const sess = await openSession(ctx)
+    const id = await project(ctx, sess)
+    early(sess, "project.import.run")
+    const body = { source, issueIds }
+    if (flagBool(ctx.values, "dry-run")) {
+      if (ctx.out.json) ctx.out.jsonOk({ dryRun: true, action: "project.import.run", projectId: id, body }, false)
+      else ctx.out.data(`Dry run: nothing was taken. ${issueIds.length} ${source} ${issueIds.length === 1 ? "issue" : "issues"} would become tasks of project ${short(id)}.`)
+      return EXIT.ok
+    }
+    const res = obj((await call(sess, "project.import.run", { project: id }, { body })).body)
+    if (ctx.out.json) return jsonBody(ctx, res)
+    const created = arr(res.created).map(obj)
+    const already = arr(res.alreadyImported).map(obj)
+    const skipped = arr(res.skipped).map(obj)
+    ctx.out.data(
+      [
+        `Taken: ${created.length}${skipped.length === 0 ? "" : `, skipped: ${skipped.length} (${skipped.map((s) => `${str(s.id)} ${str(s.reason)}`).join(", ")})`}.`,
+        ...created.map((c) => `  ${str(c.taskId)}  ${FOREIGN_MARK}${foreignInline(str(c.identifier))}`),
+        ...(already.length === 0 ? [] : [`Already taken earlier: ${already.length}.`, ...already.map((c) => `  ${str(c.taskId)}  ${FOREIGN_MARK}${foreignInline(str(c.identifier))}`)]),
+        "Start a task: osina task start <task>",
+      ].join("\n"),
+    )
+    return EXIT.ok
+  },
+}
+
+const taskStart: Command = {
+  words: ["task", "start"],
+  summary: "Start a task taken from a tracker: the Manager takes it (the ▶ button)",
+  flags: [{ name: "task", type: "string", value: "<task>", help: "Task (instead of the argument)" }],
+  args: "<task>",
+  maxPositionals: 1,
+  action: "task.start",
+  supportsDryRun: true,
+  details: () =>
+    [
+      levelLines("task.start"),
+      "The server reads the issue from the tracker again; a closed one is not started. The “Launch” step must be done (exit code 3 launch-step-pending). Then: osina task wait <task>.",
+      "--json: the server response as is (\"unpinned\": true): started, closed, failed, ignored.",
+    ].join("\n"),
+  examples: ["osina task start 3f9a1c07", "osina task start 3f9a1c07 --dry-run"],
+  run: async (ctx) => {
+    const sess = await openSession(ctx)
+    const taskId = await resolveTaskRef(ctx, sess, "task start")
+    const view = obj(await readPinned(sess, "task.view", new Map([["task", taskId]])))
+    const projectId = str(view.projectId)
+    if (projectId === "") throw new CliError({ code: "not-found", exit: EXIT.notFound, message: `Task #${short(taskId)} was not found`, next: "List of tasks: osina task list" })
+    early(sess, "task.start")
+    const body = { taskIds: [taskId] }
+    if (flagBool(ctx.values, "dry-run")) {
+      if (ctx.out.json) ctx.out.jsonOk({ dryRun: true, action: "task.start", projectId, body }, false)
+      else ctx.out.data(`Dry run: nothing was started. Task #${short(taskId)} would go to the Manager.`)
+      return EXIT.ok
+    }
+    const res = obj((await call(sess, "task.start", { project: projectId }, { body })).body)
+    if (arr(res.started).length === 0) {
+      throw new CliError({
+        code: "task-start-ignored",
+        exit: EXIT.refused,
+        message: `Task #${short(taskId)} was not started: already started, closed in the tracker, or not taken from a tracker`,
+        next: `See the task: osina task view ${taskId}`,
+        details: { closed: arr(res.closed).length, failed: arr(res.failed).length, ignored: res.ignored ?? null },
+      })
+    }
+    if (ctx.out.json) return jsonBody(ctx, res)
+    ctx.out.data(`Task #${short(taskId)} started. Wait: osina task wait ${taskId}`)
+    return EXIT.ok
+  },
+}
+
 /**
  * ПРОЕКТ АРГУМЕНТОМ — У ВСЕХ КОМАНД, ГДЕ ОН ЕДИНСТВЕННЫЙ ОБЪЕКТ (живой проход
  * 10.12, Д3). `osina project view <id>` принимал проект аргументом, а
@@ -2728,4 +3253,22 @@ export const PROJECT_COMMANDS: readonly Command[] = [
   mcpList,
   mcpAdd,
   mcpRemove,
+  checkSetupView,
+  checkSetupStand,
+  checkSetupRefuse,
+  checkInstructionView,
+  checkInstructionConfirm,
+  stagingWait,
+  launchDecline,
+  claudeKeySet,
+  meClaudeTokenSet,
+  meGithubTokenSet,
+  importList,
+  linearTeams,
+  linearProjects,
+  linearIssues,
+  jiraTeams,
+  jiraIssues,
+  importRun,
+  taskStart,
 ].map(withProjectArgument)

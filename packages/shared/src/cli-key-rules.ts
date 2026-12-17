@@ -174,6 +174,7 @@ export const CLI_BODY_TESTS: Readonly<Record<string, Readonly<Record<string, Cli
     secretConfirmed: equals("secretConfirmed", true),
   },
   "POST /api/projects/:id/documents/save": { secretConfirmed: equals("secretConfirmed", true) },
+  "PUT /api/projects/:id/claude-key": { acknowledgeApiBilling: equals("acknowledgeApiBilling", true) },
   // Ручка читает оба флага из АДРЕСА (`c.req.query`), веб шлёт их так же.
   "DELETE /api/tasks/:id/worktree": { force: queryFlag("force"), ignorePreview: queryFlag("ignorePreview") },
   "PUT /api/preferences/ask-dev-questions": { askDevQuestions: equals("askDevQuestions", false) },

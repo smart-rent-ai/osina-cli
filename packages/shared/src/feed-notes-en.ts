@@ -54,6 +54,14 @@ export const FEED_NOTES_EN = {
   claudeOtherCredit: 'The key this run used ran out of credit or hit its spend limit. Top up the balance and press “Retry”.',
   claudeKeyModelLimit: 'The project subscription’s {model} limit is used up until {resetsAt} (UTC). Other models still work — press “Retry” later or switch the role’s model.',
   claudeStopUnverified: 'The run stopped with a message that looks like a Claude subscription or key problem, but there is no service data to confirm it — the key state is unchanged. Press “Retry”; if it repeats, check the key in the project settings.',
+  openaiChatgptLimit: 'The limit of the ChatGPT subscription this run used is used up. Press “Retry” once the limit resets.',
+  openaiChatgptRejected: 'Your ChatGPT sign-in has expired — connect again in Settings (the “ChatGPT subscription” card) and press “Retry”.',
+  openaiKeyLimit: 'The OpenAI key this run used hit its rate limit. Press “Retry” later.',
+  openaiKeyRejected: 'OpenAI did not accept the OpenAI key this run used. Check the OpenAI key in the settings (yours or the project’s) and press “Retry”.',
+  openaiKeyCredit: 'The OpenAI key this run used ran out of credit or hit its spend limit. Top up the OpenAI balance or check the OpenAI key and press “Retry”.',
+  openaiStopUnverified: 'The run stopped with a message that looks like a ChatGPT subscription or OpenAI key problem, but there is no service data to confirm it. Press “Retry”; if it repeats, check the ChatGPT connection or the OpenAI key in the settings.',
+  /** The role has nothing to run on with the AI vendor: the reason by code (`vendorRefusals`). */
+  vendorUnavailable: '{reason}',
   /** No publication: the same files were edited in the task and on the main branch. */
   publishConflict:
     'The PR was not published: these files conflict with the main branch — {files}. ' +
@@ -107,9 +115,20 @@ export const FEED_NOTES_EN = {
     'The task is waiting for a slot: tasks {tasks} are running. The project is running ' +
     '{busy} of {limit} allowed. This task will start once a slot frees up — or stop one of ' +
     'the listed tasks.',
+  /** One task at a time on one ChatGPT sign-in while `OPENAI_PARALLEL_RUNS` is off. */
+  parkedByChatgptBusy:
+    'The task is waiting: a task is already running on your ChatGPT subscription. One task runs on one ' +
+    'subscription at a time — this one will start on its own when that one finishes its turn.',
   parkedByStandCeiling:
     'The task is waiting for a slot: the stand is running {busy} of {limit} allowed tasks, ' +
     'including other projects. This task will start once a slot frees up.',
+  /** The per-subscription ceiling (`CLAUDE_SUBSCRIPTION_PARALLEL_MAX`). */
+  parkedBySubscriptionOwn:
+    'The task is waiting: {busy} of {limit} allowed tasks are already running on your Claude subscription at once. ' +
+    'This task will start on its own when one of them finishes its turn.',
+  parkedBySubscriptionProject:
+    'The task is waiting: {busy} of {limit} allowed tasks are already running on this project’s Claude subscription at once. ' +
+    'This task will start on its own when one of them finishes its turn.',
   /** The former workplace wait (before slice С3 of `all32-slots`): the
    * server no longer writes it, but such notes remain in feeds. */
   parkedByWorktreeQuota:

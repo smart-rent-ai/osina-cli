@@ -637,6 +637,10 @@ export const CLI_SURFACE: readonly CliRoute[] = [
   at("GET", "/api/projects/:projectId/acceptance/hints", "acceptance", "Подсказки к приёмке", read("project.acceptance.hints", VIEW)),
   at("GET", "/api/projects/:id/aqa", "acceptance", "Автотесты проекта: включены ли", read("project.aqa.view", VIEW)),
   at("PUT", "/api/projects/:id/aqa", "acceptance", "Включить или выключить автотесты проекта", configure("project.aqa.set", { no: "настройка; меняет, кто проверяет" }, true)),
+  // Поставщик ИИ проекта (план `chatgpt-subscription`, срезы 4 и 7): выбор в
+  // настройках проекта; действует на новые задачи.
+  at("GET", "/api/projects/:id/ai-vendor", "projects", "Поставщик ИИ проекта", read("project.ai-vendor.view", VIEW, { pinned: true })),
+  at("PATCH", "/api/projects/:id/ai-vendor", "projects", "Выбрать поставщика ИИ проекта (Anthropic или OpenAI)", configure("project.ai-vendor.set", OWN_SETTING, false, { pinned: true })),
   at("GET", "/api/projects/:id/check-instruction", "acceptance", "Инструкция проверки", read("project.check-instruction.view", VIEW)),
   at("PUT", "/api/projects/:id/check-instruction/programs/:pid", "acceptance", "Изменить инструкцию проверки программы", configure("project.check-instruction.set", { no: "настройка; меняет, как проверяется работа" }, true)),
   at("POST", "/api/projects/:id/check-instruction/confirm", "acceptance", "Подтвердить инструкцию проверки", decide("project.check-instruction.confirm", "yes", true, { expectBy: BY_PROJECT })),
@@ -1001,6 +1005,12 @@ export const CLI_SURFACE: readonly CliRoute[] = [
   at("POST", "/api/me/github-login/poll", "connections", "Войти через GitHub: дождаться подтверждения", configure("me.github-login-poll", SECRET_WRITE, false)),
   at("DELETE", "/api/me/github-login/pending", "connections", "Войти через GitHub: отменить начатое", configure("me.github-login-cancel", SECRET_WRITE, false)),
   at("DELETE", "/api/me/github-login", "connections", "Отключить вход через GitHub", configure("me.github-login-remove", SECRET_WRITE, false)),
+  // Подписка ChatGPT (план `chatgpt-subscription`, срез 5б): вход кодом
+  // программы Codex, хранится на стенде у человека.
+  at("GET", "/api/me/chatgpt-login", "connections", "Подписка ChatGPT: подключена ли", read("me.chatgpt-login-view", VIEW)),
+  at("POST", "/api/me/chatgpt-login/start", "connections", "Подключить ChatGPT: начать вход кодом", configure("me.chatgpt-login-start", SECRET_WRITE, false)),
+  at("DELETE", "/api/me/chatgpt-login/pending", "connections", "Подключить ChatGPT: отменить начатое", configure("me.chatgpt-login-cancel", SECRET_WRITE, false)),
+  at("DELETE", "/api/me/chatgpt-login", "connections", "Отключить ChatGPT", configure("me.chatgpt-login-remove", SECRET_WRITE, false)),
   at("GET", "/api/projects/:id/linear-key", "connections", "Ключ Linear: задан ли", read("project.linear.key-view", VIEW)),
   at("PUT", "/api/projects/:id/linear-key", "connections", "Задать ключ Linear", configure("project.linear.key-set", SECRET_WRITE, false)),
   at("DELETE", "/api/projects/:id/linear-key", "connections", "Убрать ключ Linear", configure("project.linear.key-remove", SECRET_WRITE, false)),
@@ -1037,7 +1047,21 @@ export const CLI_SURFACE: readonly CliRoute[] = [
   at("DELETE", "/api/projects/:id/mcp-servers/:serverId/oauth", "connections", "Отключить сервер MCP", configure("project.mcp.disconnect", SECRET_WRITE, false)),
   at("GET", "/api/mcp/oauth/callback", "connections", "Возврат после подключения сервера MCP", webOnly("oauth-callback")),
   at("GET", "/api/projects/:id/claude-key", "connections", "Ключ подписки Claude проекта: задан ли", read("project.claude.key-view", VIEW)),
-  at("PUT", "/api/projects/:id/claude-key", "connections", "Задать ключ подписки Claude проекта", configure("project.claude.key-set", SECRET_WRITE, false)),
+  at(
+    "PUT",
+    "/api/projects/:id/claude-key",
+    "connections",
+    "Задать ключ подписки Claude проекта",
+    configure("project.claude.key-set", SECRET_WRITE, false, {
+      bodyRaises: [
+        {
+          field: "acknowledgeApiBilling", to: "decisions",
+          when: "= true",
+          why: "согласие платить за задачи через API — решение человека о деньгах; агент не должен давать его за человека",
+        },
+      ],
+    }),
+  ),
   at("PATCH", "/api/projects/:id/claude-key", "connections", "Изменить настройки ключа подписки Claude проекта", configure("project.claude.key-options-set", SECRET_WRITE, false)),
   at("DELETE", "/api/projects/:id/claude-key", "connections", "Убрать ключ подписки Claude проекта", configure("project.claude.key-remove", SECRET_WRITE, false)),
   at("GET", "/api/projects/:id/claude-key/account", "connections", "Чей ключ подписки проекта и сколько осталось", read("project.claude.key-account", VIEW)),
@@ -1045,6 +1069,15 @@ export const CLI_SURFACE: readonly CliRoute[] = [
   at("PUT", "/api/me/claude-token", "connections", "Задать личный ключ подписки Claude", configure("me.claude-token-set", SECRET_WRITE, false)),
   at("DELETE", "/api/me/claude-token", "connections", "Убрать личный ключ подписки Claude", configure("me.claude-token-remove", SECRET_WRITE, false)),
   at("GET", "/api/me/claude-token/account", "connections", "Чей личный ключ подписки и сколько осталось", read("me.claude-token-account", VIEW)),
+  // Ключ API OpenAI (план `chatgpt-subscription`, срез 5а): экрана ещё нет
+  // (срез 7), поэтому ключом недоступно — тем же правилом «ничего сверх
+  // браузера», что и выбор поставщика проекта.
+  at("GET", "/api/me/openai-key", "connections", "Личный ключ API OpenAI: задан ли", read("me.openai-key-view", VIEW, { pinned: true })),
+  at("PUT", "/api/me/openai-key", "connections", "Задать личный ключ API OpenAI", configure("me.openai-key-set", SECRET_WRITE, false, { pinned: true })),
+  at("DELETE", "/api/me/openai-key", "connections", "Убрать личный ключ API OpenAI", configure("me.openai-key-remove", SECRET_WRITE, false, { pinned: true })),
+  at("GET", "/api/projects/:id/openai-key", "connections", "Ключ API OpenAI проекта: задан ли", read("project.openai.key-view", VIEW, { pinned: true })),
+  at("PUT", "/api/projects/:id/openai-key", "connections", "Задать ключ API OpenAI проекта", configure("project.openai.key-set", SECRET_WRITE, false, { pinned: true })),
+  at("DELETE", "/api/projects/:id/openai-key", "connections", "Убрать ключ API OpenAI проекта", configure("project.openai.key-remove", SECRET_WRITE, false, { pinned: true })),
 
   // ── Тестовые учётки
   at("GET", "/api/projects/:id/test-accounts", "credentials", "Тестовые учётки проекта", read("project.test-account.list", VIEW)),
@@ -1374,7 +1407,10 @@ export const CLI_MANUAL_ACTIONS: readonly string[] = [
   "whoami", "logout", "health", "usage",
   "auth.keys",
   "project.list", "project.view", "project.create", "project.set", "project.delete", "project.usage", "project.refresh", "project.passport.view", "project.passport.set", "project.passport.confirm", "project.repo.list", "project.repo.add", "project.repo.set", "project.repo.remove", "project.repo.test-command", "project.program.list", "project.program.add", "project.program.set", "project.program.remove", "project.launch.view", "project.launch.check", "project.launch.repair", "project.launch.confirm", "project.acceptance.view", "project.acceptance.set", "project.acceptance.confirm", "project.docs.list", "project.docs.view", "project.context.add", "project.code.ls", "project.code.cat", "project.preview.view", "project.secret.list", "project.secret.remove", "project.ssh.list", "project.ssh.add", "project.ssh.remove", "project.mcp.list", "project.mcp.add", "project.mcp.remove", "project.attachment.add", "project.linear.connect", "project.jira.view", "project.jira.set", "project.context.list",
+  "project.check-setup.view", "project.check-setup.stand", "project.check-setup.refuse", "project.check-instruction.view", "project.check-instruction.confirm", "project.acceptance.staging-wait", "project.launch.decline", "project.claude.key-set", "project.import.list", "project.import.linear-teams", "project.import.linear-projects", "project.import.linear-issues", "project.import.jira-teams", "project.import.jira-issues", "project.import.run",
   "task.list", "task.view", "task.attention", "task.log", "task.create", "task.say", "task.answer", "task.stop", "task.split", "task.revert", "task.revert-cancel", "task.delete", "task.language.set", "task.qa", "task.aqa", "task.budget-extend", "task.close-prs", "task.close-round-prs", "task.qa-seeds.confirm", "task.program-drift.add", "task.repo-unpublished.keep", "task.revert-close", "task.approve", "task.return", "task.verify", "task.verify-close", "task.review.view", "task.review.approve", "task.review.return", "task.review.close", "task.coverage.view", "task.coverage.done", "task.ssh-request.approve", "task.conflict.approve", "task.conflict.return", "task.conflict.to-developer", "task.tests-pr.merge", "task.tests-pr.rerun", "task.tests-pr.close", "task.tests-pr.retry-transfer", "task.tests-pr.confirm-test-data", "task.ssh-request.deny", "task.program-drift.keep", "task.repo-unpublished.discard", "task.qa-seeds.skip", "task.qa-seeds.report-missing",
+  "task.criterion.human-check", "task.coverage.decide", "task.external-wait-cancel", "task.revert-merged", "task.start",
+  "me.claude-token-set", "me.github-token-set",
   "contract.view", "contract.approve", "contract.return",
   "pr.view", "pr.diff", "pr.approve", "pr.return", "pr.merge",
   "check.view", "contract.answer", "check.approve", "check.return", "check.decide",

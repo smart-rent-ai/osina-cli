@@ -159,6 +159,8 @@ export const Task = Schema.Struct({
   latestRunAwaitsAcceptance: Schema.optional(Schema.Boolean),
   /** Задача стоит на «Настройте, где проверять» (см. `Run.awaitsSetup`). */
   latestRunAwaitsSetup: Schema.optional(Schema.Boolean),
+  /** Последний прогон идёт на поставщике OpenAI (см. `Run.aiVendor`). */
+  latestRunAiVendor: Schema.optional(Schema.Literal("openai")),
   /** Id of the newest run, null when the task has no runs. */
   latestRunId: Schema.optional(Schema.NullOr(Schema.String)),
   /** SUM(stages.cost_usd) of the newest run as a numeric string, null when unknown. */
@@ -253,6 +255,10 @@ export const Run = Schema.Struct({
    * агента», срез 6): прогон `done`, а дело за человеком — показ «ждёт вашего
    * решения», а не «готово». Только в ответе прогона; нет поля — не стоит. */
   awaitsSetup: Schema.optional(Schema.Boolean),
+  /** Прогон идёт на поставщике OpenAI (снимок `runs.ai_vendor`, план
+   * `chatgpt-subscription`, срез 7): экран ставит метку «OpenAI». У прогонов
+   * Anthropic поля нет — экран как раньше. */
+  aiVendor: Schema.optional(Schema.Literal("openai")),
 })
 export type Run = typeof Run.Type
 
@@ -784,6 +790,9 @@ export type UserLinkView = typeof UserLinkView.Type
 /** Body for POST /api/projects — create a project. */
 export const CreateProjectRequest = Schema.Struct({
   name: Schema.String,
+  /** Поставщик ИИ проекта: "anthropic" | "openai" (план `chatgpt-subscription`,
+   * срез 4). Нет — Anthropic. Проверяет сервер: OpenAI — только при рычаге. */
+  aiVendor: Schema.optional(Schema.String),
 })
 export type CreateProjectRequest = typeof CreateProjectRequest.Type
 

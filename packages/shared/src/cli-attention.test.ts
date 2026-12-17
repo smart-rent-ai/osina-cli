@@ -244,13 +244,30 @@ describe("исходы", () => {
     expect(a.nextDecide).toEqual([])
   })
 
-  it("сбой, у которого только «открыть ключ» — needs-browser (через ключ не ответить)", () => {
-    const a = cliAttentionOf(
-      facts({ run: idleRun({ status: "failed" }), triage: { card: triage({ buttons: ["open_project_key", "open_personal_key"] }), startable: false } }),
-      "decisions",
-      WEB,
-    )
-    expect(a).toMatchObject({ kind: "needs-browser", requiredLevel: null, who: "browser-only" })
+  it("сбой, у которого только «открыть ключ» — failure: записать ключ файлом («настройки»), ключу «решения» — не хватает права", () => {
+    const f = facts({ run: idleRun({ status: "failed" }), triage: { card: triage({ buttons: ["open_project_key", "open_personal_key"] }), startable: false } })
+    const a = cliAttentionOf(f, "settings", WEB)
+    expect(a).toMatchObject({ kind: "failure", requiredLevel: "settings", who: "agent" })
+    expect(cmds(a)).toEqual([`osina project claude key-set --project ${PROJECT} --from-file <file>`, "osina me claude-token-set --from-file <file>"])
+    expect(cliAttentionOf(f, "decisions", WEB)).toMatchObject({ kind: "failure", requiredLevel: "settings", who: "key-too-low", nextDecide: [] })
+  })
+
+  it("проект на OpenAI: «открыть ключ» проекта или личный — вход ChatGPT или ключ OpenAI, обычной команды нет — needs-browser и честный итог", () => {
+    const a = cliAttentionOf(facts({ aiVendor: "openai", run: idleRun({ status: "failed" }), triage: { card: triage({ buttons: ["open_personal_key", "retry_as_is"] }), startable: false } }), "settings", WEB)
+    expect(a).toMatchObject({ kind: "needs-browser", who: "browser-only" })
+    expect(a.summary).toContain("ChatGPT sign-in")
+    expect(cliTriageButtonAction("open_project_key", "coder", "openai")).toBeNull()
+    // У публикации личный ключ — GitHub, поставщик ИИ ни при чём.
+    expect(cliTriageButtonAction("open_personal_key", "publish", "openai")).toBe("me.github-token-set")
+  })
+
+  it("кнопки ключей карточки сбоя: личный ключ у публикации — GitHub, у других шагов — подписка Claude; доступ проекта к GitHub — ключ проекта или личный", () => {
+    const at = (buttons: TriageCardRef["buttons"], stepKind: TriageCardRef["stepKind"]) =>
+      cmds(cliAttentionOf(facts({ run: idleRun({ status: "failed" }), triage: { card: triage({ buttons, stepKind }), startable: false } }), "settings", WEB))
+    expect(at(["open_personal_key"], "publish")).toEqual(["osina me github-token-set --from-file <file>"])
+    expect(at(["open_personal_key"], "coder")).toEqual(["osina me claude-token-set --from-file <file>"])
+    expect(at(["open_github_access"], "publish")).toEqual([`osina project github set --token --project ${PROJECT} --from-file <file>`, "osina me github-token-set --from-file <file>"])
+    expect(cliTriageButtonAction("open_github_access", "publish")).toBe("project.github.token-set")
   })
 
   it("сбой без карточки, можно «Разобраться» — failure.triage («работа»)", () => {
@@ -292,10 +309,34 @@ describe("исходы", () => {
     // Дал — решение по проекту сразу с отпечатком проекта, а не задачи.
     const withExpect = cliAttentionOf(facts({ mode: "onboarding", run: idleRun({ status: "done", awaitsAcceptance: true }), projectExpect: "0123456789abcdef" }), "decisions", WEB)
     expect(cmds(withExpect)[0]).toBe(`osina project launch confirm --project ${PROJECT} --expect 0123456789abcdef`)
+    // Вторая кнопка шага — «Продолжить без запуска»: тоже решение по проекту.
+    expect(withExpect.nextDecide[1]).toEqual({ command: `osina project launch decline --project ${PROJECT} --expect 0123456789abcdef`, who: "human-decision", level: "decisions" })
   })
 
-  it("«Настройте, где проверять» — needs-browser", () => {
-    expect(cliAttentionOf(facts({ run: idleRun({ status: "done", awaitsSetup: true }) }), "decisions", WEB).kind).toBe("needs-browser")
+  it("справочная запись ленты, оказавшаяся в разборе карточки, — не «откройте браузер», а чтение ленты", () => {
+    for (const k of ["tool-trace", "stage-note", "verdict", "artifact", "role-report", "onboarding-card"] as const) {
+      const a = cliAttentionOf(facts({ run: idleRun(), openCards: [card(k, 9)] }), "read", WEB)
+      expect(a.kind, k).not.toBe("needs-browser")
+      expect(a.kind, k).not.toBe("needs-human-unknown")
+    }
+  })
+
+  it("карточка гейта без номера — человек решает в браузере, но прочитать её можно командой", () => {
+    const a = cliAttentionOf(facts({ run: idleRun(), openCards: [card("gate-request", 9, {})] }), "decisions", WEB)
+    expect(a).toMatchObject({ kind: "needs-human-unknown", who: "browser-only" })
+    expect(a.nextRead.slice(0, 2)).toEqual([`osina task log ${TASK} --after 8`, `osina task view ${TASK}`])
+  })
+
+  it("«Настройте, где проверять» — decision: сохранить стенд («настройки») или «не проверяем» (решение человека, с отпечатком проекта)", () => {
+    const a = cliAttentionOf(facts({ run: idleRun({ status: "done", awaitsSetup: true }), projectExpect: "0123456789abcdef" }), "settings+decisions", WEB)
+    expect(a).toMatchObject({ kind: "decision", requiredLevel: "settings", who: "agent" })
+    expect(a.nextRead.slice(0, 2)).toEqual([`osina project check-setup view --project ${PROJECT}`, `osina project launch view --project ${PROJECT}`])
+    expect(a.nextDecide).toEqual([
+      { command: `osina project check-setup stand --project ${PROJECT}`, who: "agent", level: "settings" },
+      { command: `osina project check-setup refuse --project ${PROJECT} --expect 0123456789abcdef`, who: "human-decision", level: "decisions" },
+    ])
+    // Та же отметка на задаче без признака прогона — тот же исход.
+    expect(cliAttentionOf(facts({ stopCode: "setup_required", run: idleRun({ status: "done" }) }), "settings", WEB)).toMatchObject({ kind: "decision", requiredLevel: "settings" })
   })
 
   it("превью готово (старый статус) — needs-browser", () => {
@@ -337,17 +378,64 @@ describe("исходы", () => {
     expect(cliAttentionOf(facts({ closedAs: "accepted" }), "read", WEB).kind).toBe("working")
   })
 
-  it("нет прогонов — needs-human-unknown", () => {
-    expect(cliAttentionOf(facts({ run: null }), "read", WEB).kind).toBe("needs-human-unknown")
+  it("нет прогонов: «Запустить» — только задаче, которую сервер отметит к запуску (из трекера, не закрыта, запуск не отмечен)", () => {
+    const a = cliAttentionOf(facts({ run: null, importSource: "linear", importClosed: false, startPending: false }), "work", WEB)
+    expect(a).toMatchObject({ kind: "decision", requiredLevel: "work", who: "agent" })
+    expect(cmds(a)).toEqual([`osina task start ${TASK}`])
+    expect(cliAttentionOf(facts({ run: null, importSource: "linear", importClosed: false, startPending: true }), "work", WEB)).toMatchObject({ kind: "working", nextDecide: [] })
+    expect(cliAttentionOf(facts({ run: null, importSource: "jira", importClosed: true, startPending: false }), "work", WEB)).toMatchObject({ kind: "closed", nextDecide: [] })
+    expect(cliAttentionOf(facts({ run: null, importSource: null }), "work", WEB)).toMatchObject({ kind: "needs-human-unknown", nextDecide: [] })
   })
 
-  it("остановка проверки: ожидание — working; дело на стороне человека — needs-browser; наша остановка — decision; незнакомая — unknown", () => {
+  it("остановка проверки: ожидание — working; дело на стороне человека — decision с командами; наша остановка — decision; незнакомая — unknown", () => {
     const at = (stopCode: string) => cliAttentionOf(facts({ stopCode, run: idleRun({ status: "done" }) }), "decisions", WEB).kind
     expect(at("staging_waiting")).toBe("working")
-    expect(at("deployment_failed")).toBe("needs-browser")
-    expect(at("setup_required")).toBe("needs-browser")
+    expect(at("deployment_failed")).toBe("decision")
+    expect(at("setup_required")).toBe("decision")
+    expect(at("self_check_ready")).toBe("decision")
     expect(at("cancelled")).toBe("decision")
     expect(at("совсем_новая_отметка")).toBe("needs-human-unknown")
+  })
+
+  it("«Проверяю сам»: остановка нашей стороны (GitHub не ответил, план не прочитан) — тоже «проверить снова» и «Не ждать», как в вебе", () => {
+    for (const stopCode of ["github_unreadable", "plan_unreadable"]) {
+      const a = cliAttentionOf(facts({ stopCode, selfCheck: true, run: idleRun({ status: "done" }) }), "decisions", WEB)
+      expect(bare(a), stopCode).toEqual([`osina task aqa ${TASK} --external`, `osina task external-wait-cancel ${TASK}`])
+    }
+    // Без способа «Проверяю сам» — прежнее решение человека без команд.
+    expect(bare(cliAttentionOf(facts({ stopCode: "github_unreadable", run: idleRun({ status: "done" }) }), "decisions", WEB))).toEqual([])
+  })
+
+  it("«Настройте, где проверять»: прошедшей проверки нет — главное «не проверяем», «сохранить стенд» не предлагается; блокировка выключена — повторить проверку", () => {
+    const none = cliAttentionOf(facts({ stopCode: "setup_required", standCheckOk: false, checkSetupBlock: true, run: idleRun({ status: "done" }) }), "settings+decisions", WEB)
+    expect(none).toMatchObject({ kind: "decision", requiredLevel: "decisions" })
+    expect(bare(none)).toEqual([`osina project check-setup refuse --project ${PROJECT}`])
+    const off = cliAttentionOf(facts({ stopCode: "setup_required", checkSetupBlock: false, stopCheck: "aqa", run: idleRun({ status: "done" }) }), "work", WEB)
+    expect(off).toMatchObject({ kind: "decision", requiredLevel: "work", who: "agent" })
+    expect(bare(off)).toEqual([`osina task aqa ${TASK} --external`])
+  })
+
+  it("остановка на стороне владельца: повторить ту же проверку с --external; «принять без проверки» — только у своих отметок", () => {
+    const a = cliAttentionOf(facts({ stopCode: "deployment_failed", stopCheck: "aqa", run: idleRun({ status: "done" }) }), "decisions", WEB)
+    expect(a).toMatchObject({ kind: "decision", requiredLevel: "work" })
+    expect(bare(a)).toEqual([`osina task aqa ${TASK} --external`, `osina task approve ${TASK} --unverified`])
+    // Без отметки проверки — QA; отметка без «принять без проверки».
+    expect(bare(cliAttentionOf(facts({ stopCode: "unreachable", run: idleRun({ status: "done" }) }), "decisions", WEB))).toEqual([`osina task qa ${TASK} --external`])
+    // «Выкладка не пришла» — ещё и дольше ждать выкладку (настройка проекта).
+    expect(bare(cliAttentionOf(facts({ stopCode: "staging_not_updated", run: idleRun({ status: "done" }) }), "settings+decisions", WEB))).toEqual([
+      `osina task qa ${TASK} --external`,
+      `osina task approve ${TASK} --unverified`,
+      `osina project acceptance staging-wait --project ${PROJECT} --minutes <minutes>`,
+    ])
+  })
+
+  it("«Проверяю сам»: остановка ожидания — «проверить выкладку снова» (AQA --external) и «Не ждать»; версия готова — отметить критерий «Сошлось»", () => {
+    const stop = cliAttentionOf(facts({ stopCode: "token_scope", selfCheck: true, run: idleRun({ status: "done" }) }), "decisions", WEB)
+    expect(bare(stop)).toEqual([`osina task aqa ${TASK} --external`, `osina task external-wait-cancel ${TASK}`])
+    const ready = cliAttentionOf(facts({ stopCode: "self_check_ready", selfCheck: true, run: idleRun({ status: "done" }) }), "decisions", WEB)
+    expect(ready).toMatchObject({ kind: "decision", requiredLevel: "decisions", who: "human-decision" })
+    expect(ready.nextRead[0]).toBe(`osina contract view ${TASK} --json`)
+    expect(cmds(ready)).toEqual([`osina task criterion human-check ${TASK} --criterion <id> --expect ${cliDecisionExpect(ready)}`])
   })
 
   it("неизвестный уровень ключа — key-too-low (не гадаем)", () => {
@@ -435,7 +523,7 @@ describe("исчерпывающий разбор состояний", () => {
   })
 
   it("каждое действие, на которое ссылаются исходы, есть в таблице", () => {
-    for (const name of ["task.say", "contract.approve", "pr.approve", "check.approve", "task.approve", "contract.answer", "task.ssh-request.approve", "task.conflict.approve", "task.qa-seeds.confirm", "task.program-drift.add", "task.repo-unpublished.keep", "task.close-prs", "task.budget-extend", "project.launch.confirm", "task.review.approve", "task.revert-close", "task.run", "failure.triage", "pr.merge", "pr.return", "task.coverage.done", "task.tests-pr.merge", "task.tests-pr.rerun", "task.tests-pr.close", "task.tests-pr.retry-transfer", "task.tests-pr.confirm-test-data"]) {
+    for (const name of ["task.say", "contract.approve", "pr.approve", "check.approve", "task.approve", "contract.answer", "task.ssh-request.approve", "task.conflict.approve", "task.qa-seeds.confirm", "task.program-drift.add", "task.repo-unpublished.keep", "task.close-prs", "task.budget-extend", "project.launch.confirm", "task.review.approve", "task.revert-close", "task.run", "failure.triage", "pr.merge", "pr.return", "task.coverage.done", "task.tests-pr.merge", "task.tests-pr.rerun", "task.tests-pr.close", "task.tests-pr.retry-transfer", "task.tests-pr.confirm-test-data", "task.coverage.decide", "task.criterion.human-check", "task.external-wait-cancel", "task.revert-merged", "task.start", "project.check-setup.stand", "project.check-setup.refuse", "project.launch.decline", "project.acceptance.staging-wait", "project.claude.key-set", "me.claude-token-set", "me.github-token-set", "project.github.token-set"]) {
       expect(cliRowByName(name), name).toBeDefined()
     }
   })
@@ -485,14 +573,28 @@ describe("ревью С3: хвост принятой задачи (HIGH-1)", ()
     expect(cmds(a)).toContain(`osina task tests-pr rerun ${TASK}`)
   })
 
-  it("PR тестов без доступных действий — needs-human-unknown, не closed", () => {
-    expect(accepted({ kind: "tests", state: "transfer_conflict", actions: [] }).kind).toBe("needs-human-unknown")
+  it("PR тестов без доступных действий (и в вебе кнопок нет) — closed accepted с чтением, а не «откройте браузер»", () => {
+    const a = accepted({ kind: "tests", state: "transfer_conflict", actions: [] })
+    expect(a).toMatchObject({ kind: "closed", closedAs: "accepted", who: null, nextDecide: [] })
+    expect(a.nextRead).toEqual([`osina task view ${TASK}`, `osina task log ${TASK}`])
   })
 
-  it("откат набора остановился — needs-human-unknown со ссылкой в веб", () => {
+  it("откат набора остановился: три ветки веба — невозможен/выключен — только «закрыть без принятия»; отменён частично — только «открыть откат»", () => {
+    for (const tail of [{ kind: "revert_stopped" as const, revertCode: "merge_method", revertOff: false }, { kind: "revert_stopped" as const, revertCode: null, revertOff: true }]) {
+      const a = accepted(tail)
+      expect(a).toMatchObject({ kind: "decision", requiredLevel: "decisions", who: "human-decision" })
+      expect(bare(a)).toEqual([`osina task review close ${TASK}`])
+    }
+    const partial = accepted({ kind: "revert_stopped", revertCode: null, revertOff: false, partial: true })
+    expect(partial).toMatchObject({ kind: "decision", requiredLevel: "work", who: "agent" })
+    expect(bare(partial)).toEqual([`osina task revert ${TASK}`])
+  })
+
+  it("откат набора остановился — decision: откатить влитое (решение человека) или открыть откат заново («работа»)", () => {
     const a = accepted({ kind: "revert_stopped" })
-    expect(a.kind).toBe("needs-human-unknown")
-    expect(a.webUrl).toBe(`${WEB}/tasks/${TASK}`)
+    expect(a).toMatchObject({ kind: "decision", requiredLevel: "decisions", who: "human-decision" })
+    expect(bare(a)).toEqual([`osina task revert-merged ${TASK}`, `osina task revert ${TASK}`])
+    expect(cmds(a)[0]).toBe(`osina task revert-merged ${TASK} --expect ${cliDecisionExpect(a)}`)
   })
 })
 
@@ -557,13 +659,14 @@ describe("ревью С3: Гейт 3 по критериям, покрытие �
     expect(a.kind).toBe("working")
   })
 
-  it("главная кнопка сбоя — браузерная: needs-browser, даже если ниже есть «повторить»", () => {
+  it("главная кнопка сбоя — «открыть ключ»: failure уровня записи ключа, ниже — «повторить»", () => {
     const a = cliAttentionOf(
       facts({ run: idleRun({ status: "failed" }), triage: { card: triage({ buttons: ["open_project_key", "retry_as_is"] }), startable: false } }),
-      "decisions",
+      "settings",
       WEB,
     )
-    expect(a.kind).toBe("needs-browser")
+    expect(a).toMatchObject({ kind: "failure", requiredLevel: "settings" })
+    expect(cmds(a)).toEqual([`osina project claude key-set --project ${PROJECT} --from-file <file>`, `osina failure retry ${TASK}`])
   })
 
   it("главная кнопка «вернуть Менеджеру» — уровень этого действия, а не самый низкий", () => {
@@ -691,11 +794,22 @@ describe("разговор с ролью чата и работа без GitHub 
     expect(cmds(a)).toEqual([`osina task say ${TASK} "<message>"`])
   })
 
-  it("Д7, безопасность: кнопки кроме готового ответа (запуск, «Всё верно», задача, паспорт, копия) агенту не отдаются", () => {
-    for (const k of ["launch_check", "confirm_passport", "create_task", "open_passport", "refresh_workspace"] as const) {
-      const a = cliAttentionOf(chatRun({ kind: "actions", seq: 3, createdAt: at(6), actions: ["reply", k] }), "settings+decisions", WEB)
-      expect(a, k).toMatchObject({ kind: "needs-browser", who: "browser-only", requiredLevel: null, nextDecide: [] })
-    }
+  it("Д7: кнопки роли — команды той же ручки, что у кнопки веба; «Всё верно» — решение человека; «Паспорт» — чтение", () => {
+    const run = (k: "launch_check" | "confirm_passport" | "create_task" | "open_passport" | "refresh_workspace") =>
+      cliAttentionOf({ ...chatRun({ kind: "actions", seq: 3, createdAt: at(6), actions: ["reply", k] }), projectExpect: "0123456789abcdef" }, "settings+decisions", WEB)
+    const say = { command: `osina task say ${TASK} "<message>"`, who: "agent", level: "work" }
+    expect(run("launch_check").nextDecide).toEqual([say, { command: `osina project launch check --project ${PROJECT}`, who: "agent", level: "work" }])
+    expect(run("create_task").nextDecide).toEqual([say, { command: `osina task create --project ${PROJECT} --title "<title from the card>" --brief "<text from the card>"`, who: "agent", level: "work" }])
+    // Прогон разговора — как у кнопки веба (`runId` → отметка «паспорт подтверждён» в его ленте).
+    expect(run("confirm_passport").nextDecide).toEqual([say, { command: `osina project passport confirm --project ${PROJECT} --run ${RUN} --expect 0123456789abcdef`, who: "human-decision", level: "decisions" }])
+    expect(run("refresh_workspace").nextDecide).toEqual([say, { command: `osina project refresh ${PROJECT} --run ${RUN}`, who: "agent", level: "work" }])
+    // Веб прячет «Проверить запуск», когда проект проверяется не в нашем превью — подсказка тоже.
+    const hidden = cliAttentionOf({ ...chatRun({ kind: "actions", seq: 3, createdAt: at(6), actions: ["reply", "launch_check"] }), launchCheckAllowed: false }, "settings+decisions", WEB)
+    expect(hidden.nextDecide).toEqual([say])
+    const passport = run("open_passport")
+    expect(passport.nextDecide).toEqual([say])
+    expect(passport.nextRead).toContain(`osina project passport view --project ${PROJECT}`)
+    expect(passport).toMatchObject({ kind: "reply", who: "agent" })
   })
 
   it("Д7: последняя значимая запись — работа стадии конвейера, а не роли чата — хвоста нет", () => {
@@ -1007,9 +1121,9 @@ describe("живой проход r14: повтор упавшего шага, �
     expect(a.summary).toBe("Failure at the “AQA autotests” step: the project owner's key or service; retry the step after 2026-12-10T15:00:00Z")
   })
 
-  it("Д26: главная кнопка — «открыть ключ»: прежний ответ «чинится в настройках ключа (браузер)»", () => {
+  it("Д26: главная кнопка — «открыть ключ»: итог говорит, что нужен рабочий ключ файлом, а потом повтор", () => {
     const a = cliAttentionOf(facts({ run: idleRun({ status: "failed" }), triage: { card: triage({ buttons: ["open_project_key"] }), startable: false } }), "work", WEB)
-    expect(a.summary).toContain("key or access settings")
+    expect(a.summary).toBe("Failure at the “Developer work” step: a key needs fixing; the person gives a working key as a file, then retry the step")
   })
 
   it("Д27: ход Ассистента «идёт» дольше срока хода — сбой «вероятно, завис»: остановить и написать снова (ключ «работа»)", () => {
@@ -1041,15 +1155,21 @@ describe("живой проход r20: Гейт 4, покрытие и PR тес
   const gate4 = (over: Partial<CliAttentionFacts> = {}, payload: Record<string, unknown> = {}) =>
     cliAttentionOf(facts({ mode: "task", run: idleRun(), openCards: [card("gate-request", 43, { gateNo: 4, contractId: "c1", ...payload })], ...over }), "decisions", WEB)
 
-  it("E2: покрытие ниже полного — строка «autotest coverage: N of M», чтение покрытия; решать по критериям — в браузере", () => {
+  it("E2: покрытие ниже полного — строка «autotest coverage: N of M», чтение покрытия; решения по критериям — task coverage decide", () => {
     const a = gate4({ gate4Coverage: { covered: 0, total: 4, undecided: 4 } })
     expect(a).toMatchObject({ kind: "gate", gateNo: 4 })
     expect(a.summary).toBe(
-      "Gate 4: compare the result with the contract and accept the task; autotest coverage: 0 of 4 criteria; uncovered criteria can be left as is or promised “I will do…” in the browser",
+      "Gate 4: compare the result with the contract and accept the task; autotest coverage: 0 of 4 criteria; uncovered criteria can be left as is or promised “I will do…”: osina task coverage decide",
     )
     expect(a.nextRead).toContain(`osina task coverage view ${TASK}`)
-    // Решения по критериям — только в браузере: команд сверх «вернуть / принять» нет.
-    expect(bare(a)).toEqual([`osina task return ${TASK} "<what did not match>"`, `osina task approve ${TASK}`])
+    expect(bare(a)).toEqual([
+      `osina task coverage decide ${TASK} --criterion <id> --leave`,
+      `osina task coverage decide ${TASK} --criterion <id> --will-do "<what you will do>"`,
+      `osina task return ${TASK} "<what did not match>"`,
+      `osina task approve ${TASK}`,
+    ])
+    // Решения приняты — команд покрытия нет.
+    expect(bare(gate4({ gate4Coverage: { covered: 1, total: 3, undecided: 0 } }))).toEqual([`osina task return ${TASK} "<what did not match>"`, `osina task approve ${TASK}`])
   })
 
   it("E2: всё покрыто или решения уже приняты — без лишних строк", () => {
@@ -1061,7 +1181,7 @@ describe("живой проход r20: Гейт 4, покрытие и PR тес
   it("живой прогон 15.12: непокрытое в основном «не распознано» — строка говорит, что тесты прошли, а вывод не поимённый", () => {
     const a = gate4({ gate4Coverage: { covered: 0, total: 7, undecided: 7, unrecognized: 7 } })
     expect(a.summary).toBe(
-      "Gate 4: compare the result with the contract and accept the task; autotest coverage not confirmed (0 of 7 criteria): the tests ran green, but the project's test command does not show which tests passed, so no tests PR is opened — check the criteria yourself; uncovered criteria can be left as is or promised “I will do…” in the browser",
+      "Gate 4: compare the result with the contract and accept the task; autotest coverage not confirmed (0 of 7 criteria): the tests ran green, but the project's test command does not show which tests passed, so no tests PR is opened — check the criteria yourself; uncovered criteria can be left as is or promised “I will do…”: osina task coverage decide",
     )
     // Меньшинство «не распознано» — прежняя строка «N of M».
     expect(gate4({ gate4Coverage: { covered: 1, total: 5, undecided: 0, unrecognized: 2 } }).summary).toBe(

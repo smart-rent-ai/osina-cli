@@ -152,8 +152,9 @@ ${CONCEPTS_TEXT}
    task say <task> "yes" hands it over (not a human decision: the contract
    still goes through Gate 1); kind failure with who agent when its turn
    failed (detail is the reason, untrusted text): write your message again
-   with task say. Buttons other than a ready answer are pressed by the person
-   in the browser (kind needs-browser).
+   with task say. Other buttons of the role (check the launch, create a task,
+   “All correct”, refresh the copy) come as nextDecide commands; pressing one
+   is the person's choice (“All correct” is a human decision).
    A project without a GitHub repository: the work ends in the project's main
    copy without a PR (kind reply, exit code 0); read the code with
    project code ls --project <project> and the feed with task log.

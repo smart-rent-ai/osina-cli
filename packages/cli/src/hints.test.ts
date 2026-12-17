@@ -150,6 +150,9 @@ const allFacts = (): readonly CliAttentionFacts[] => {
   for (const closedAs of ["accepted", "closed", "reverted"] as const) out.push(facts({ closedAs }))
   for (const tail of [
     { kind: "revert_stopped" as const },
+    { kind: "revert_stopped" as const, revertCode: "merge_method", revertOff: false },
+    { kind: "revert_stopped" as const, revertCode: null, revertOff: true },
+    { kind: "revert_stopped" as const, revertCode: null, revertOff: false, partial: true },
     { kind: "unmerged" as const, prId: PR, ciRed: true, conflict: false },
     { kind: "unmerged" as const, prId: PR, ciRed: false, conflict: true },
     { kind: "tests" as const, state: "open", actions: ["task.tests-pr.merge", "task.tests-pr.close", "task.tests-pr.rerun", "task.tests-pr.retry-transfer", "task.tests-pr.confirm-test-data"] as const },
@@ -158,6 +161,21 @@ const allFacts = (): readonly CliAttentionFacts[] => {
     out.push(facts({ closedAs: "accepted", acceptedTail: tail }))
   }
   out.push(facts({ run: null }), facts({ revertPending: true }), facts({ humanReview: true }))
+  // Задача без прогонов: из трекера (запустить), запуск идёт, закрыта в трекере.
+  out.push(
+    facts({ run: null, importSource: "linear", importClosed: false, startPending: false }),
+    facts({ run: null, importSource: "linear", importClosed: false, startPending: true }),
+    facts({ run: null, importSource: "jira", importClosed: true, startPending: false }),
+  )
+  // «Где проверять» без прошедшей проверки и с выключенной блокировкой; «Проверяю сам» на остановках; проект на OpenAI.
+  out.push(
+    facts({ stopCode: "setup_required", standCheckOk: false, checkSetupBlock: true }),
+    facts({ stopCode: "setup_required", checkSetupBlock: false, stopCheck: "aqa" }),
+    ...["github_unreadable", "plan_unreadable", "token_scope", "deployment_failed", "self_check_ready"].map((stopCode) => facts({ stopCode, selfCheck: true })),
+    facts({ aiVendor: "openai", run: idle({ status: "failed" }), triage: { card: triage({ buttons: ["open_personal_key", "retry_as_is"] }), startable: false } }),
+    facts({ launchCheckAllowed: false, run: idle({ status: "idle", chat: { kind: "actions", seq: 5, createdAt: "2026-12-07T10:00:00Z", actions: ["reply", "launch_check", "confirm_passport", "create_task", "refresh_workspace", "open_passport"] } }) }),
+    facts({ run: idle({ status: "idle", chat: { kind: "actions", seq: 5, createdAt: "2026-12-07T10:00:00Z", actions: ["reply", "launch_check", "confirm_passport", "create_task", "refresh_workspace", "open_passport"] } }) }),
+  )
   const payloads: Readonly<Partial<Record<CliMessageKind, readonly unknown[]>>> = {
     question: [{ items: [{ question: "?", options: [{ label: "да", recommended: true }] }] }, { questions: ["?"] }],
     "gate-request": [{ gateNo: 1, contractId: CONTRACT }, { gateNo: 1 }, { gateNo: 2, prId: PR }, { gateNo: 2 }, { gateNo: 3, contractId: CONTRACT }, { gateNo: 4, contractId: CONTRACT }, {}],
@@ -250,6 +268,7 @@ const worldFor = (action: string | undefined): CliAttentionFacts => {
   if (a.startsWith("task.repo-unpublished.")) return facts({ openCards: [card("repo-unpublished", { repositoryId: RID })] })
   if (a === "task.coverage.done") return facts({ coverageHold: "coverage_action_pending", openCards: [card("gate-request", { gateNo: 4, contractId: CONTRACT })] })
   if (a === "task.revert-close") return facts({ revertPending: true })
+  if (a === "task.start") return facts({ run: null, importSource: "linear", importClosed: false, startPending: false })
   if (a === "task.revert") return facts({ closedAs: "accepted", revertOpen: { prId: PR, number: 57, state: "publish-failed", manual: false } })
   if (a === "task.revert-cancel") return facts({ closedAs: "accepted", revertOpen: { prId: PR, number: 57, state: "ready", manual: false } })
   if (a === "task.close-prs") return facts({ openCards: [card("pr-set-close-failed")] })
@@ -346,6 +365,10 @@ const readBody = (name: string, f: CliAttentionFacts, level: CliLevel): unknown 
       return passport
     case "project.launch.view":
       return { required: true, state: "pending", expect: PEXP }
+    case "project.check-setup.view":
+      return { applies: true, localLaunch: false, stand: null, latestStandCheck: { checkId: "ck1", url: "https://staging.acme.test", status: "ok" }, selfStand: null, refused: false, refusedByWay: false, expect: PEXP }
+    case "project.check-instruction.view":
+      return { programs: [{ id: PRG, name: "Site", kind: "web", sections: ["run", "loginPath"], confirmed: null, draft: { run: "npm run dev", loginPath: "/login" }, updatedAt: "2026-12-07T10:00:00Z" }], launchPassthrough: false, expect: PEXP }
     case "project.acceptance.view":
       return { confirmed: { v: 1, rules: { interface: "screen" }, notes: [], confirmedAt: "2026-12-06T10:00:00Z" }, dropped: [], draft: [], unreadable: false, expect: PEXP }
     case "project.repo.list":
@@ -391,6 +414,8 @@ const writeBody = (name: string): unknown => {
       return { checkId: "ck1", status: "ok", previewUrl: "https://p.osina.test" }
     case "project.secret.add":
       return { id: CID, name: "STRIPE_KEY" }
+    case "task.start":
+      return { started: [{ taskId: TASK }], closed: [], fromSnapshot: [], failed: [], ignored: 0 }
     default:
       return {}
   }
@@ -492,6 +517,7 @@ const BY_FLAG: Readonly<Record<string, string>> = {
   pick: "1=1",
   own: '1=ответ',
   seed: "данные",
+  minutes: "90",
   "from-file": "",
   file: "",
   attach: "",

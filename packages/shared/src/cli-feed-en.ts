@@ -50,6 +50,7 @@ const COMPOSED_NOTE_KEYS: ReadonlySet<string> = new Set([
   "budgetPaused",
   "budgetStopped",
   "projectKeyRefused",
+  "vendorUnavailable",
   "previewProgramFailed",
   "previewLiftFailed",
   "aqaTestCommandStartFailed",

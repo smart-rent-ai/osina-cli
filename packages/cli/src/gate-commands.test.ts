@@ -738,3 +738,72 @@ describe("живой проход r11: тупик Гейта 1 v2 и ответ 
     expect(c.out).toContain("The task is accepted and closed.")
   })
 })
+
+describe("полная поверхность CLI: решения, которые раньше были только в браузере или под osina x", () => {
+  const CRIT = "5d2e0b1a-0000-4000-8000-000000000001"
+
+  it("task coverage decide: --leave и --will-do — тело кнопок карточки покрытия; ни одного или оба — код 2 без записи", async () => {
+    serve(world({ post: (_n, _r, res) => json(res, 200, { rows: [], decisions: [], covered: 0, total: 1 }) }))
+    expect((await osina(["task", "coverage", "decide", TID, "--criterion", CRIT, "--expect", EXP, "--yes"], io())).code).toBe(EXIT.usage)
+    expect((await osina(["task", "coverage", "decide", TID, "--criterion", CRIT, "--leave", "--will-do", "x", "--expect", EXP, "--yes"], io())).code).toBe(EXIT.usage)
+    expect(posts()).toHaveLength(0)
+    const leave = await osina(["task", "coverage", "decide", TID, "--criterion", CRIT, "--leave", "--expect", EXP, "--yes"], io())
+    expect(leave.code).toBe(EXIT.ok)
+    expect(new URL(posts()[0]?.url ?? "", "http://x").pathname).toBe("/api/cli/v1/task.coverage.decide")
+    expect(new URL(posts()[0]?.url ?? "", "http://x").searchParams.get("criterion")).toBe(CRIT)
+    expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({ decision: "leave" })
+    const will = await osina(["task", "coverage", "decide", TID, "--criterion", CRIT, "--will-do", "Добавлю e2e-тест формы", "--expect", EXP, "--yes"], io())
+    expect(will.code).toBe(EXIT.ok)
+    expect(JSON.parse(posts()[1]?.body ?? "{}")).toEqual({ decision: "human_action", note: "Добавлю e2e-тест формы" })
+  })
+
+  it("task criterion human-check: «Сошлось» по id критерия, решение человека — ключ «работа» получает код 11 до записи", async () => {
+    serve(world({ level: "work" }))
+    expect((await osina(["task", "criterion", "human-check", TID, "--criterion", CRIT, "--expect", EXP, "--yes"], io())).code).toBe(EXIT.level)
+    expect(posts()).toHaveLength(0)
+    serve(world({ post: (_n, _r, res) => json(res, 200, { criterionId: CRIT, verdict: "ok" }) }))
+    const r = await osina(["task", "criterion", "human-check", TID, "--criterion", CRIT, "--expect", EXP, "--yes", "--json"], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(onlyJson(r.out)).toMatchObject({ ok: true, data: { criterionId: CRIT, verdict: "ok" } })
+    const u = new URL(posts()[0]?.url ?? "", "http://x")
+    expect(u.pathname).toBe("/api/cli/v1/task.criterion.human-check")
+    expect(u.searchParams.get("criterion")).toBe(CRIT)
+    expect(u.searchParams.get("expect")).toBe(EXP)
+    expect(JSON.parse(posts()[0]?.body ?? "{}")).toEqual({ verdict: "ok" })
+  })
+
+  it("task external-wait-cancel и task revert-merged: POST с отпечатком; без --expect с --yes — код 2", async () => {
+    serve(world({ post: (_n, _r, res) => json(res, 200, { ok: true, kind: "self_check_ready" }) }))
+    expect((await osina(["task", "external-wait-cancel", TID, "--yes"], io())).code).toBe(EXIT.usage)
+    const r = await osina(["task", "external-wait-cancel", TID, "--expect", EXP, "--yes"], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(r.out).toContain("check it yourself")
+    const m = await osina(["task", "revert-merged", TID, "--expect", EXP, "--yes"], io())
+    expect(m.code).toBe(EXIT.ok)
+    expect(posts().map((p) => new URL(p.url, "http://x").pathname)).toEqual(["/api/cli/v1/task.external-wait-cancel", "/api/cli/v1/task.revert-merged"])
+  })
+
+  it("task revert-merged: ответ сервера по состоянию — created и waiting — код 0 с state/code; stopped — код 3 revert-stopped с кодом причины", async () => {
+    serve(world({ post: (_n, _r, res) => json(res, 202, { state: "waiting", code: "monitor" }) }))
+    const w = await osina(["task", "revert-merged", TID, "--expect", EXP, "--yes", "--json"], io())
+    expect(w.code).toBe(EXIT.ok)
+    expect(onlyJson(w.out)).toMatchObject({ ok: true, data: { state: "waiting", code: "monitor" } })
+    serve(world({ post: (_n, _r, res) => json(res, 202, { state: "stopped", code: "timed_out" }) }))
+    const st = await osina(["task", "revert-merged", TID, "--expect", EXP, "--yes", "--json"], io())
+    expect(st.code).toBe(EXIT.refused)
+    expect(onlyJson(st.out)).toMatchObject({ ok: false, error: { code: "revert-stopped", details: { state: "stopped", code: "timed_out" } } })
+    serve(world({ post: (_n, _r, res) => json(res, 201, { state: "created" }) }))
+    const c = await osina(["task", "revert-merged", TID, "--expect", EXP, "--yes"], io())
+    expect(c.code).toBe(EXIT.ok)
+    expect(c.out).toContain("the revert PRs are opened")
+  })
+
+  it("task review close у хвоста «откат невозможен» — без карточки «Нужна ваша проверка», потому что «что нужно» сам её называет", async () => {
+    const f: Partial<CliAttentionFacts> = { closedAs: "accepted", acceptedTail: { kind: "revert_stopped", revertCode: null, revertOff: true }, openCards: [] }
+    serve(world({ facts: f, state: "accepted", post: (_n, _r, res) => json(res, 200, { ok: true, action: "close" }) }))
+    const a = cliAttentionOf(facts(f), "settings+decisions", "https://app.osina.test")
+    const r = await osina(["task", "review", "close", TID, "--expect", a.expect ?? "", "--yes"], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(posts().map((p) => new URL(p.url, "http://x").pathname)).toEqual(["/api/cli/v1/task.review.close"])
+  })
+})

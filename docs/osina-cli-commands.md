@@ -2,13 +2,13 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.5. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.6. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
 
-- Regular commands: 136. Experimental (`osina x <group> <command>`): 160.
-- Key actions in the action table: 281; with a strict (pinned) response shape: 56.
+- Regular commands: 158. Experimental (`osina x <group> <command>`): 150.
+- Key actions in the action table: 293; with a strict (pinned) response shape: 64.
 - A task is an argument: the full id or its first 8 characters. A project is `--project`, `OSINA_PROJECT` or the folder link (`osina link`).
 - Gate decisions: `approve` accepts, `return` sends back with comments. “View / change” is `view` / `set`.
 - How long to wait for a task is `--for`; `--timeout` is only the server response timeout.
@@ -1070,6 +1070,77 @@ osina task coverage done 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-0000000000
 | `--expect <state-token>` | The state token of what you read (the expect field of osina task attention; already in the nextDecide hints). Required with --yes and without a terminal |
 | `--criterion <id>` | Criterion (an id from osina task coverage view) |
 
+### `osina task coverage decide`
+
+Decide on a criterion autotests do not cover: leave it as is or promise “I will do…”. Key: [human decision · decisions].
+
+```text
+osina task coverage decide <task> [flags]
+```
+
+Key level: decisions. Human decision: yes; after it the pipeline moves on; the task feed will show the line “Decided through Osina CLI with the key …”.  
+The buttons of the coverage card at Gate 4. Exactly one of --leave and --will-do. After “I will do…” Gate 4 waits for “Done”: osina task coverage done.  
+Already covered: exit code 3 coverage-not-uncovered. In --json: taskId, criterionId, decision (leave | human-action).  
+
+```sh
+osina task coverage decide 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-000000000001 --leave --dry-run
+osina task coverage decide 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-000000000001 --will-do "I will add an end-to-end test for the form" --expect <state-token> --yes
+```
+
+| Flag | What it sets |
+|---|---|
+| `--task <task>` | Task: an id or its first 8 characters (same as the argument) |
+| `--project <project>` | Project for a short task id (otherwise OSINA_PROJECT or the folder link) |
+| `--expect <state-token>` | The state token of what you read (the expect field of osina task attention; already in the nextDecide hints). Required with --yes and without a terminal |
+| `--criterion <id>` | Criterion (an id from osina task coverage view) |
+| `--leave` | “Leave as is”: the criterion stays without an autotest |
+| `--will-do <what you will do>` | “I will do…”: what the person will do to cover the criterion |
+
+### `osina task criterion human-check`
+
+Mark a criterion “Matches” after checking it yourself (the “I check myself” way). Key: [human decision · decisions].
+
+```text
+osina task criterion human-check <task> [flags]
+```
+
+Key level: decisions. Human decision: yes; this is a manual check: the task feed will show the line “Claimed by an agent through Osina CLI (key …); you did not confirm this”.  
+The person checked the criterion on their own environment and it matches. “Does not match” is a comment to the Developer: osina task review return (on the “Your check is needed” card).  
+Only a criterion the person checks, on the current contract of an open task; otherwise the server refuses (exit code 3). In --json: criterionId, verdict.  
+
+```sh
+osina task criterion human-check 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-000000000001 --dry-run
+```
+
+| Flag | What it sets |
+|---|---|
+| `--task <task>` | Task: an id or its first 8 characters (same as the argument) |
+| `--project <project>` | Project for a short task id (otherwise OSINA_PROJECT or the folder link) |
+| `--expect <state-token>` | The state token of what you read (the expect field of osina task attention; already in the nextDecide hints). Required with --yes and without a terminal |
+| `--criterion <id>` | Criterion (an id from osina contract view <task> --json) |
+
+### `osina task external-wait-cancel`
+
+“Do not wait” for the test environment: stop waiting for the deployment. Key: [human decision · decisions].
+
+```text
+osina task external-wait-cancel <task> [flags]
+```
+
+Key level: decisions. Human decision: yes; after it the pipeline moves on; the task feed will show the line “Decided through Osina CLI with the key …”.  
+Waiting for the deployment ends: the check stops with “Retry the check” (osina task qa | aqa <task> --external). With “I check myself” the person checks right away, and the version on the environment is marked unconfirmed.  
+Not waiting: exit code 3 external-wait-absent. In --json: taskId, kind (self-check-ready | null).  
+
+```sh
+osina task external-wait-cancel 3f9a1c07 --dry-run
+```
+
+| Flag | What it sets |
+|---|---|
+| `--task <task>` | Task: an id or its first 8 characters (same as the argument) |
+| `--project <project>` | Project for a short task id (otherwise OSINA_PROJECT or the folder link) |
+| `--expect <state-token>` | The state token of what you read (the expect field of osina task attention; already in the nextDecide hints). Required with --yes and without a terminal |
+
 ### `osina task ssh-request approve`
 
 Approve a command a role asks to run on a remote host (SSH). Key: [human decision · decisions].
@@ -1418,6 +1489,29 @@ osina task revert-close 3f9a1c07 --dry-run
 | `--project <project>` | Project for a short task id (otherwise OSINA_PROJECT or the folder link) |
 | `--expect <state-token>` | The state token of what you read (the expect field of osina task attention; already in the nextDecide hints). Required with --yes and without a terminal |
 
+### `osina task revert-merged`
+
+Revert what is already merged (the PR set revert stopped halfway). Key: [human decision · decisions].
+
+```text
+osina task revert-merged <task> [flags]
+```
+
+Key level: decisions. Human decision: yes; after it the pipeline moves on; the task feed will show the line “Decided through Osina CLI with the key …”.  
+The unmerged PRs of the task close on GitHub, and the merged ones get revert PRs. Then the revert goes as usual: its checks, then merge it (osina pr merge) or cancel it (osina task revert-cancel).  
+The server answers: created (exit code 0); waiting with a reason (exit code 0: the system finishes it on its own, the task feed shows when); stopped with a reason (exit code 3 revert-stopped: the revert cannot start; the feed has a card). Nothing is partly merged: exit code 3 revert-not-partial.  
+In --json: taskId, state (created | waiting | stopped), code.  
+
+```sh
+osina task revert-merged 3f9a1c07 --dry-run
+```
+
+| Flag | What it sets |
+|---|---|
+| `--task <task>` | Task: an id or its first 8 characters (same as the argument) |
+| `--project <project>` | Project for a short task id (otherwise OSINA_PROJECT or the folder link) |
+| `--expect <state-token>` | The state token of what you read (the expect field of osina task attention; already in the nextDecide hints). Required with --yes and without a terminal |
+
 ### `osina task tests-pr merge`
 
 Merge the task's autotests PR. Key: [human decision · decisions].
@@ -1520,6 +1614,27 @@ osina task tests-pr confirm-test-data 3f9a1c07 --dry-run
 | `--task <task>` | Task: an id or its first 8 characters (same as the argument) |
 | `--project <project>` | Project for a short task id (otherwise OSINA_PROJECT or the folder link) |
 | `--expect <state-token>` | The state token of what you read (the expect field of osina task attention; already in the nextDecide hints). Required with --yes and without a terminal |
+
+### `osina task start`
+
+Start a task taken from a tracker: the Manager takes it (the ▶ button). Key: [work].
+
+```text
+osina task start <task> [flags]
+```
+
+Key level: work. Human decision: no (starts work; the result still goes through the gates).  
+The server reads the issue from the tracker again; a closed one is not started. The “Launch” step must be done (exit code 3 launch-step-pending). Then: osina task wait <task>.  
+--json: the server response as is ("unpinned": true): started, closed, failed, ignored.  
+
+```sh
+osina task start 3f9a1c07
+osina task start 3f9a1c07 --dry-run
+```
+
+| Flag | What it sets |
+|---|---|
+| `--task <task>` | Task (instead of the argument) |
 
 ## Gate 1: contract
 
@@ -3201,6 +3316,330 @@ osina project mcp remove 3c000000-0000-4000-8000-0000000000e1 --yes
 |---|---|
 | `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
 
+### `osina project check-setup view`
+
+“Where to check”: whether the project has a test environment (stand) and a launch here, or is marked as not checked. Key: [read].
+
+```text
+osina project check-setup view [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+A task waits for this setup when it has nowhere to be checked (the “Set up where to check” stop). Two ways out: save the latest passed test-environment check as the stand (osina project check-setup stand, settings key) or mark the project as not checked by a person (osina project check-setup refuse, a human decision); the launch here is the “Launch” step (osina project launch view).  
+--json: the server response as is ("unpinned": true) and expect, the project state token for check-setup refuse.  
+
+```sh
+osina project check-setup view --project super-cats-site
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+
+### `osina project check-setup stand`
+
+Save the latest passed test-environment check as the stand for checking tasks. Key: [settings · changes who decides].
+
+```text
+osina project check-setup stand [<project>] [flags]
+```
+
+Key level: settings. Human decision: no (a setting; changes where the work is checked). Changes who decides: yes.  
+Only the latest test-environment check of the project, and only if it passed; otherwise exit code 3 check-setup-stand-not-latest-ok. The acceptance method does not change. Tasks waiting for “Where to check” continue on their own.  
+--json: the “Where to check” state after saving, as the server sent it ("unpinned": true).  
+
+```sh
+osina project check-setup stand --project super-cats-site --dry-run
+osina project check-setup stand --project super-cats-site --check <id>
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--check <id>` | The check to save (otherwise the latest test-environment check, if it passed) |
+
+### `osina project check-setup refuse`
+
+“This project is not checked by a person”: turn it on (or off with --undo) — a human decision. Key: [human decision · decisions].
+
+```text
+osina project check-setup refuse [<project>] [flags]
+```
+
+Key level: decisions. Human decision: yes, this is a human decision. Changes who decides: yes.  
+Manual QA is not called for the project's tasks, the tasks say “the check is turned off in the project”, autotests keep working; tasks waiting for “Where to check” continue without a manual check.  
+Only on what you saw: --expect <state-token> (the expect field of osina project check-setup view); required without a terminal and with --yes.  
+
+```sh
+osina project check-setup refuse --project super-cats-site --dry-run
+osina project check-setup refuse --project super-cats-site --expect <state-token> --yes
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--undo` | Turn it off: tasks are checked by a person again |
+
+### `osina project check-instruction view`
+
+Check instruction: per program, how to start it, the database and where to sign in (confirmed and draft). Key: [read].
+
+```text
+osina project check-instruction view [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+The draft takes effect for the roles after the person's confirmation: osina project check-instruction confirm (a human decision).  
+--json: the server response as is ("unpinned": true) and expect, the project state token for the confirmation.  
+
+```sh
+osina project check-instruction view --project super-cats-site
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+
+### `osina project check-instruction confirm`
+
+Confirm the check instruction as it is now (drafts included) — a human decision. Key: [human decision · decisions].
+
+```text
+osina project check-instruction confirm [<project>] [flags]
+```
+
+Key level: decisions. Human decision: yes, this is a human decision. Changes who decides: yes.  
+What osina project check-instruction view shows (the draft, otherwise the confirmed text) becomes the instruction QA uses. To change a section first: osina help project check-instruction view.  
+Only on what you saw: --expect <state-token> (the expect field of osina project check-instruction view); required without a terminal and with --yes.  
+
+```sh
+osina project check-instruction confirm --project super-cats-site --dry-run
+osina project check-instruction confirm --project super-cats-site --expect <state-token> --yes
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+
+### `osina project acceptance staging-wait`
+
+How long a check waits for the deployment to the test environment before it stops. Key: [settings · changes who decides].
+
+```text
+osina project acceptance staging-wait [<project>] [flags]
+```
+
+Key level: settings. Human decision: no (a setting; changes the passport “Acceptance” section). Changes who decides: yes.  
+Changes only the wait in the passport “Acceptance” section; the acceptance method stays confirmed. Without the section: exit code 3 acceptance-section-missing.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project acceptance staging-wait --project super-cats-site --minutes 90
+osina project acceptance staging-wait --default
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--minutes <minutes>` | From 10 to 1440 |
+| `--default` | Back to the default wait |
+
+### `osina project launch decline`
+
+Decline launching the project here and go on without the “Launch” step (a human decision). Key: [human decision · decisions].
+
+```text
+osina project launch decline [<project>] [flags]
+```
+
+Key level: decisions. Human decision: yes, this is a human decision.  
+Without a launch here there is no preview of the project and no checks that need it; tasks can be created. The project already launched: exit code 3 launch-step-already-launched. To confirm instead: osina project launch confirm.  
+Only on what you saw: --expect <state-token> (the expect field of osina project launch view); required without a terminal and with --yes.  
+
+```sh
+osina project launch decline --project super-cats-site --dry-run
+osina project launch decline --project super-cats-site --reason "Runs only on the customer's servers" --expect <state-token> --yes
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--expect <state-token>` | The state token of the project you read (the expect field of osina project view). Required with --yes and without a terminal |
+| `--reason <why>` | Why the project is not launched here (optional) |
+
+### `osina project claude key-set`
+
+Set the project's Claude subscription key (only as a file). Key: [settings].
+
+```text
+osina project claude key-set [flags]
+```
+
+Key level: settings. Human decision: no (writes a connection or a secret; settings level because of the consequences; the pipeline does not wait for a decision).  
+The roles of the project's tasks run on this key. The key goes only as a file or via stdin; as an argument, exit code 2 secret-as-argument. The output never has it.  
+An API key (not a subscription) needs the person's consent to API billing: --acknowledge-api-billing (otherwise exit code 2 api-billing-ack-required). The consent is the person's decision about money: with it the command needs a key with both the settings and the decisions rights; give it only when the person said so.  
+
+```sh
+osina project claude key-set --project super-cats-site --from-file ~/.secrets/claude-key
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--from-file <file>` | Claude subscription key (or an Anthropic API key), only as a file; - reads stdin |
+| `--acknowledge-api-billing` | The key is an API key: the person agrees that tasks are billed through the API |
+| `--monthly-cap <usd>` | Monthly spend cap of the key, in dollars |
+
+### `osina project import list`
+
+Tasks already taken from a tracker (Linear, Jira) into the project. Key: [read].
+
+```text
+osina project import list [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+A task taken but not started is started with osina task start <task>.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project import list --project super-cats-site
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+
+### `osina project import linear-teams`
+
+Linear teams to take tasks from. Key: [read].
+
+```text
+osina project import linear-teams [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+Then: osina project import linear-issues --team <team>.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project import linear-teams --project super-cats-site
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+
+### `osina project import linear-projects`
+
+Linear projects of a team (a filter for the issues). Key: [read].
+
+```text
+osina project import linear-projects [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+Then: osina project import linear-issues --team <team> --linear-project <id>.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project import linear-projects --project super-cats-site --team <team>
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--team <team>` | Tracker team (in Jira, a Jira project): an id from the teams list |
+
+### `osina project import linear-issues`
+
+Open Linear issues of a team to choose from. Key: [read].
+
+```text
+osina project import linear-issues [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+Take the chosen ones: osina project import run --source linear --issue <id>.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project import linear-issues --project super-cats-site --team <team>
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--team <team>` | Tracker team (in Jira, a Jira project): an id from the teams list |
+| `--linear-project <id>` | Linear project filter (optional) |
+| `--cursor <cursor>` | Next page (nextCursor of the previous page) |
+
+### `osina project import jira-teams`
+
+Jira projects to take tasks from. Key: [read].
+
+```text
+osina project import jira-teams [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+Then: osina project import jira-issues --team <team>.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project import jira-teams --project super-cats-site
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+
+### `osina project import jira-issues`
+
+Open Jira issues of a Jira project to choose from. Key: [read].
+
+```text
+osina project import jira-issues [<project>] [flags]
+```
+
+Key level: read. Human decision: no (view only).  
+Take the chosen ones: osina project import run --source jira --issue <id>.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project import jira-issues --project super-cats-site --team <team>
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--team <team>` | Tracker team (in Jira, a Jira project): an id from the teams list |
+| `--cursor <cursor>` | Next page (nextCursor of the previous page) |
+
+### `osina project import run`
+
+Take the chosen tracker issues into the project as tasks (they do not start yet). Key: [work].
+
+```text
+osina project import run [<project>] [flags]
+```
+
+Key level: work. Human decision: no (a project edit; it approves nothing for the person).  
+The server reads each issue from the tracker again; closed and missing ones are skipped. The taken tasks wait for a start: osina task start <task>.  
+--json: the server response as is ("unpinned": true).  
+
+```sh
+osina project import run --project super-cats-site --source linear --issue <id> --dry-run
+```
+
+| Flag | What it sets |
+|---|---|
+| `--project <project>` | Project: an id or the exact name (otherwise OSINA_PROJECT or the folder link: osina link) |
+| `--source <linear|jira>` | Tracker |
+| `--issue <id>` | Tracker issue id (from the issues list), may be repeated |
+
 ## Administration (view only)
 
 ### `osina admin user list`
@@ -3270,7 +3709,7 @@ osina admin audit --json --before 1200
 
 ## Error codes
 
-All `error.code` values (467) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
+All `error.code` values (476) are the same for the server and the program: Latin words joined by hyphens. A refusal that arrives without its own hint gets the hint from this table.
 
 | `error.code` | Exit code | Stable | Meaning | What to do |
 |---|---|---|---|---|
@@ -3353,12 +3792,13 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `access-value-missing` | 3 | may change | the access has no value | Set the value: osina project secret set <NAME> --from-file <file> |
 | `alias-body-mismatch` | 2 | may change | the action name does not match what the request body does | Call the action with its regular command (osina help <command>) or fix the body to match the name |
 | `already-answered` | 3 | may change | this question is already answered | See what the task needs now: osina task attention <task> |
+| `already-connected` | 3 | may change | ChatGPT is already connected | Nothing to do: the ChatGPT sign-in works |
 | `ambiguous-pr` | 2 | may change | several PRs are waiting for a decision | Pass --pr <id>: osina pr view <task> |
 | `ambiguous-program` | 2 | may change | several programs match | Pass the program by id: osina project program list |
 | `ambiguous-project` | 2 | may change | the name matches several projects | Pass the project by id: osina project list |
 | `ambiguous-repository` | 2 | may change | the start of the id matches several repositories | Pass the repository by its full id or owner/name: osina project repo list |
 | `answer-incomplete` | 2 | may change | not all questions are answered | Answer every question (--pick, --own) or use --recommended |
-| `api-billing-ack-required` | 2 | may change | the task would be billed through the API: the person must agree | This is done in the browser: call the person |
+| `api-billing-ack-required` | 2 | may change | the task would be billed through the API: the person must agree | Only if the person agrees to API billing: osina project claude key-set --project <project> --from-file <file> --acknowledge-api-billing |
 | `aqa-coverage-off` | 3 | may change | autotest coverage is turned off on the server | Nothing to do: this part is turned off on the server |
 | `aqa-off` | 3 | may change | autotests are turned off for the project | The person turns them on in the browser (project settings → Autotests) |
 | `aqa-pr-off` | 3 | may change | autotest PRs are turned off on the server | Nothing to do: this part is turned off on the server |
@@ -3417,12 +3857,12 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `check-answers-invalid` | 2 | may change | the answers to the check questions have the wrong shape | Check the answers: osina help contract answer |
 | `check-answers-not-saved` | 5 | may change | the answers to the check questions were not saved | Repeat the same command later |
 | `check-questions-stale` | 15 | may change | the check questions are outdated | See what the task needs now: osina task attention <task> |
-| `check-setup-required` | 3 | may change | set up where to check first | The person sets it up in the browser (Passport → “Where to check”) |
+| `check-setup-required` | 3 | may change | set up where to check first | See the setup: osina project check-setup view <project>; then save the stand (osina project check-setup stand <project>) or mark the project as not checked (osina project check-setup refuse <project> --expect <state-token>) |
 | `check-setup-retry-blocked` | 3 | may change | rechecking the environment is not available now | See what the task needs now: osina task attention <task> |
-| `check-setup-stand-not-latest-ok` | 3 | may change | the last test environment check failed | Check the environment again in the browser (Passport → “Where to check”) |
+| `check-setup-stand-not-latest-ok` | 3 | may change | the last test environment check failed | See the latest check: osina project check-setup view <project> |
 | `check-started` | 3 | may change | the check has started; the choice can no longer change | See what the task needs now: osina task attention <task> |
 | `checker-blocked` | 3 | may change | this checker cannot be chosen for the criterion | See the available options in the contract: osina contract view <task> |
-| `claude-key-absent` | 9 | may change | the project has no Claude subscription key | Set the key: osina x project claude key-set --project <project> --from-file <file> |
+| `claude-key-absent` | 9 | may change | the project has no Claude subscription key | Set the key: osina project claude key-set --project <project> --from-file <file> |
 | `claude-key-bad-cap` | 2 | may change | invalid cap for the subscription key | Check the request body |
 | `claude-key-rejected` | 2 | may change | the Claude subscription key was not accepted | Check the key and set it again |
 | `cli-chain-misordered` | 1 | may change | the server is built wrong: a key route ran before the permission check | Do not repeat: this is a server build bug; tell the person and attach the --json output |
@@ -3447,6 +3887,7 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `cross-site` | 3 | may change | the request came from another site | This is a browser protection; it does not affect the program |
 | `custom-agent-missing` | 3 | may change | the chosen custom agent no longer exists | See the custom agents: osina x agent list |
 | `dev-part-not-missing` | 3 | may change | the development part already exists | See what the task needs now: osina task attention <task> |
+| `disconnect-failed` | 1 | may change | the ChatGPT sign-in could not be removed | Retry later |
 | `dockerfile-launch-disabled` | 3 | may change | launching by Dockerfile is turned off on the server | Set the launch command: osina project launch set --command "<command>" |
 | `dockerfile-not-needed` | 3 | may change | the project does not need a Dockerfile | osina project view <project> |
 | `dockerfile-task-unavailable` | 5 | may change | the “Add Dockerfile” task cannot be started now | Retry later |
@@ -3508,6 +3949,7 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `json-required` | 2 | may change | a request with a JSON body is needed | Check the request body |
 | `key-lookup-unavailable` | 5 | may change | the server could not check the key | Retry later |
 | `key-not-found` | 9 | may change | no such key | See the keys: osina auth keys |
+| `key-rejected` | 2 | may change | OpenAI did not accept the API key | Ask the person for a working OpenAI API key |
 | `keychain-failed` | 1 | may change | the Keychain did not save the key | osina login --store file |
 | `keychain-unavailable` | 2 | may change | the Keychain exists only on macOS | osina login --store file |
 | `launch-check-failed` | 3 | may change | the launch test failed | See the log: osina project launch view <project>; to repair: osina project launch repair |
@@ -3545,7 +3987,7 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `merge-behind` | 6 | may change | not merged yet: the PR branch is behind the main branch; the system will update it and try again | Wait: osina task wait <task> |
 | `merge-deferred` | 6 | may change | not merged yet: busy with other work; the system will try again on its own | Wait: osina task wait <task> |
 | `merge-duplicate` | 6 | may change | a merge of this PR is already running | Wait: osina task wait <task> |
-| `merge-held-by-check-setup` | 3 | may change | the “where to check” setting holds the merge | The person sets it up in the browser (Passport → “Where to check”) |
+| `merge-held-by-check-setup` | 3 | may change | the “where to check” setting holds the merge | See the setup: osina project check-setup view <project> |
 | `merge-hold-check-failed` | 5 | may change | could not check whether merging is allowed | Retry later |
 | `merge-not-applicable` | 3 | may change | not merged: nothing to merge or nowhere to merge | See the PR: osina pr view <task> |
 | `merge-other` | 3 | may change | not merged: an outcome this version of the program does not know (details.outcome) | See the PR: osina pr view <task>; update the program: osina update |
@@ -3578,7 +4020,9 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `onboarding-run-missing` | 3 | may change | the project has no onboarding conversation, and the code is loaded again from it | Start the conversation: osina task create --project <project> --onboarding |
 | `one-way` | 2 | may change | it can be set only one way | Keep one way |
 | `open-prs` | 3 | may change | the project has open PRs; the person must confirm | This is done in the browser: call the person |
+| `openai-run-no-stand-override` | 3 | may change | an OpenAI task cannot be moved to the server's Claude subscription | See what the task needs now: osina task attention <task> |
 | `order-mismatch` | 15 | may change | the repository order is outdated | Read again: osina project repo list |
+| `own-subscription-required` | 3 | may change | the server's Claude subscription is only for the server owner's tasks: the person's own key is needed | The person sets their own Claude key: osina me claude-token-set --from-file <file> |
 | `passport-invalid` | 2 | may change | the passport is not filled in by the form and was not saved (which field: error.details.detail) | Fix the field named in error.details.detail and save again: osina project passport set --from-file <file> |
 | `passport-schema-too-new` | 3 | may change | the passport was saved by a newer version of the server | Read it again: osina project passport view; update the program: osina update |
 | `passport-sites-invalid` | 2 | may change | a program site in the passport is invalid (which one: error.details.detail) | Fix the site named in error.details.detail and save again |
@@ -3625,8 +4069,10 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `revert-not-partial` | 3 | may change | the revert did not stop halfway | See what the task needs now: osina task attention <task> |
 | `revert-not-pending` | 3 | may change | the revert is not waiting for a decision | See what the task needs now: osina task attention <task> |
 | `revert-publish-failed` | 5 | may change | the revert PR was not published | Retry later |
+| `revert-stopped` | 3 | may change | the revert of what is merged cannot start now (error.details.code says why; the task feed has a card) | See what the task needs now: osina task attention <task> |
 | `review-action-invalid` | 2 | may change | unknown decision on “Your check is needed” | Use osina task review approve <task> --expect <state-token>, osina task review return <task> "<what to fix>" --expect <state-token> or osina task review close <task> --expect <state-token> |
 | `review-not-needed` | 3 | may change | the task is not waiting for your check | See what the task needs now: osina task attention <task> |
+| `risk-not-accepted` | 2 | may change | the ChatGPT sign-in needs the person to accept the risk first | This is done in the browser: call the person |
 | `run-active-cancel-first` | 3 | may change | stop the running work first | osina task stop <task> |
 | `run-busy` | 3 | may change | the run is still in progress | Wait: osina task wait <task> |
 | `run-delete-failed` | 1 | may change | the run was not deleted | Retry later |
@@ -3661,6 +4107,7 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `staging-unverified-move` | 3 | may change | the version on the test environment is not confirmed | See what the task needs now: osina task attention <task> |
 | `stale-run` | 15 | may change | the run is outdated | See what the task needs now: osina task attention <task> |
 | `stand-override-unavailable` | 3 | may change | replacing the check environment is not available | See what the task needs now: osina task attention <task> |
+| `start-failed` | 5 | may change | the ChatGPT sign-in could not start on the server | Retry later |
 | `state-conflict` | 3 | may change | the current state does not allow this (why: error.details.detail) | Read error.details.detail and what the task or project needs now; do not repeat as is |
 | `step-not-retryable` | 3 | may change | this step cannot be retried | See the failure card: osina failure view <task> |
 | `storage-unavailable` | 5 | may change | the file storage is not available | Retry later |
@@ -3681,6 +4128,7 @@ All `error.code` values (467) are the same for the server and the program: Latin
 | `task-reverted` | 3 | may change | the task is reverted | osina task view <task> |
 | `task-run-active` | 3 | may change | the task has work in progress | Wait: osina task wait <task> |
 | `task-split-off` | 3 | may change | splitting tasks is turned off on the server | Nothing to do: this part is turned off on the server |
+| `task-start-ignored` | 3 | may change | the task was not started: already started, closed in the tracker, or not taken from a tracker | See the task: osina task view <task> |
 | `task-waiting-check` | 3 | may change | the task is waiting for a check | See what the task needs now: osina task attention <task> |
 | `team-required` | 2 | may change | no tracker team chosen | Choose a tracker team |
 | `test-account-not-found` | 9 | may change | no such test account | List: osina project secret list --project <project> |

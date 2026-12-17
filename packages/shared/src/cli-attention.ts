@@ -24,7 +24,7 @@
  * панель «Следующий шаг» (`packages/web/src/components/nextStep.ts`), шире.
  */
 import { EXTERNAL_SIDE_CODES, OUR_SIDE_STOP_CODES, type ExternalStopCode } from "./acceptance-preview.js"
-import { ACCEPT_UNVERIFIED_STOP_CODES } from "./acceptance-staging.js"
+import { ACCEPT_UNVERIFIED_STOP_CODES, SELF_CHECK_NOT_WAITING_FROM } from "./acceptance-staging.js"
 import { cliExpectByOf, cliRowByName } from "./cli-key-rules.js"
 import { cliCommandOf, cliLevelCovers, cliLevelJoin, type CliLevel } from "./cli-surface.js"
 import type { QuestionItem, RunMessage, RunStatus, Task } from "./domain.js"
@@ -372,6 +372,39 @@ export interface CliAttentionFacts {
    * пройдут заново. Нет поля — не так или не прочитано.
    */
   readonly testsPrRedBeforeCode?: boolean
+  /**
+   * Какая проверка остановилась с отметкой на задаче (`tasks.external_stop_check`):
+   * повтор после починки на стороне владельца — запуск именно её
+   * (`--external`, как кнопка веба «Повторить проверку»). `null`/нет поля — QA.
+   */
+  readonly stopCheck?: CliFailedCheck | null
+  /** Способ приёмки задачи — «Проверяю сам» (`tasks.check_mode = self_check`). Нет поля — нет. */
+  readonly selfCheck?: boolean
+  /**
+   * Задача без прогонов — взята ли из трекера и можно ли её запустить: то же
+   * условие, что у отметки запуска на сервере (`claimTasksForStart`): источник
+   * есть, в трекере не закрыта, отметки «запускается» нет. `importSource`
+   * `null` — задача не из трекера. Нет полей — старый сервер.
+   */
+  readonly importSource?: string | null
+  readonly importClosed?: boolean
+  /** Отметка запуска уже стоит (запуск идёт, прогона ещё нет). */
+  readonly startPending?: boolean
+  /**
+   * «Настройте, где проверять»: есть ли прошедшая последняя проверка тестового
+   * окружения, которую можно сохранить стендом (`standCheckOk`), и действует ли
+   * блокировка «где проверять» на стенде (`checkSetupBlock`). Нет полей — да.
+   */
+  readonly standCheckOk?: boolean
+  readonly checkSetupBlock?: boolean
+  /**
+   * Кнопка роли «Проверить запуск» показывается в вебе (`launchControlsVisible`
+   * без выбора на экране, `onboardingCards.ts`): проект проверяется в нашем
+   * превью. `false` — веб её прячет, и подсказка её не даёт. Нет поля — да.
+   */
+  readonly launchCheckAllowed?: boolean
+  /** Поставщик ИИ проекта: у OpenAI ключ чинится ключом OpenAI или входом ChatGPT. Нет поля — Anthropic. */
+  readonly aiVendor?: "anthropic" | "openai"
 }
 
 /** Покрытие автотестами на Гейте 4 (E2). */
@@ -466,7 +499,15 @@ export type CliTestsTailAction = "task.tests-pr.merge" | "task.tests-pr.rerun" |
  *    автотесты не запускались: действия — как кнопки веба.
  */
 export type CliAcceptedTail =
-  | { readonly kind: "revert_stopped" }
+  | {
+      readonly kind: "revert_stopped"
+      /** Откат завести нельзя вовсе (`MergeSetView.revertCode`: способ вливания, нет GitHub). */
+      readonly revertCode?: string | null
+      /** Откат выключен на стенде (`REVERT_TASK=0`). */
+      readonly revertOff?: boolean
+      /** «Откат отменён частично»: код уже убран из части репозиториев. */
+      readonly partial?: boolean
+    }
   | {
       readonly kind: "unmerged"
       readonly prId: string
@@ -686,12 +727,14 @@ export const CLI_WAITING_KINDS_COMPLETE: [MissingWaitingKind] extends [never] ? 
 
 /**
  * Кнопка карточки сбоя → стабильное имя действия, которым агент её «нажимает»,
- * или `null` — только в браузере (переход в настройки ключа). ИСЧЕРПЫВАЮЩЕ по
- * `TRIAGE_BUTTONS`. Повтор общей карточки идёт ручкой `failure-card`
+ * или `null` — только в браузере. ИСЧЕРПЫВАЮЩЕ по `TRIAGE_BUTTONS`. Кнопки
+ * «открыть настройки ключа» — запись того ключа, что чинит сбой: ключ подписки
+ * проекта, личный ключ (у публикации — личный ключ GitHub, иначе — подписки
+ * Claude), доступ проекта к GitHub. Повтор общей карточки идёт ручкой `failure-card`
  * (`failure.retry`), повтор остальных — `POST /api/tasks/:id/runs`
  * (`task.run`), как в вебе (`failureTriage.ts`; справочник §11.1, вопрос О-1).
  */
-export const cliTriageButtonAction = (button: TriageButton, stepKind: TriageStepKind): string | null => {
+export const cliTriageButtonAction = (button: TriageButton, stepKind: TriageStepKind, vendor: "anthropic" | "openai" = "anthropic"): string | null => {
   switch (button) {
     case "retry_as_is":
     case "restart_task":
@@ -713,10 +756,15 @@ export const cliTriageButtonAction = (button: TriageButton, stepKind: TriageStep
       return "task.review.close"
     case "lift_call_budget":
       return "failure.lift-call-budget"
+    // У проекта на OpenAI ключ роли — ключ OpenAI или вход ChatGPT
+    // (`openAiKey`/`vendorUnavailable` в разборе сбоя): вход ChatGPT — по коду
+    // устройства в браузере человека, обычной команды у программы нет.
     case "open_project_key":
+      return vendor === "openai" ? null : "project.claude.key-set"
     case "open_personal_key":
+      return stepKind === "publish" ? "me.github-token-set" : vendor === "openai" ? null : "me.claude-token-set"
     case "open_github_access":
-      return null
+      return "project.github.token-set"
     default:
       return assertNever(button)
   }
@@ -743,7 +791,7 @@ const STOP_CLASS: Readonly<Record<ExternalStopCode | WaitStopCode, StopClass>> =
   staging_down: "working",
   setup_resuming: "working",
   aqa_resuming: "working",
-  // Дело на стороне человека — в браузере или на внешнем сайте.
+  // Дело на стороне человека: настройка проекта у нас или починка у владельца проекта.
   self_check_ready: "browser",
   setup_required: "browser",
   aqa_no_test_command: "browser",
@@ -987,8 +1035,8 @@ const coverageHoldOutcome = (f: CliAttentionFacts, hold: CliCoverageHold, base: 
 }
 
 /** Команда программы для кнопки карточки «Что случилось»: та, что делает то же, что кнопка в браузере. */
-const failureButtonCommand = (button: TriageButton, stepKind: TriageStepKind, t: string): readonly Decide[] => {
-  const action = cliTriageButtonAction(button, stepKind)
+const failureButtonCommand = (button: TriageButton, stepKind: TriageStepKind, t: string, project: string, vendor: "anthropic" | "openai"): readonly Decide[] => {
+  const action = cliTriageButtonAction(button, stepKind, vendor)
   if (action === null) return []
   switch (button) {
     case "retry_as_is":
@@ -1012,10 +1060,15 @@ const failureButtonCommand = (button: TriageButton, stepKind: TriageStepKind, t:
       return [d(action, `osina task review close ${t}`)]
     case "retry_publish":
       return [d(action, `osina failure publish ${t}`)]
+    // Ключ — только файлом (секрет в аргументе виден в списке процессов);
+    // файл даёт человек. После записи — повтор шага (кнопка рядом).
     case "open_project_key":
+      return [d(action, `osina project claude key-set --project ${project} --from-file <file>`)]
     case "open_personal_key":
+      return [d(action, `osina ${cliCommandOf(action)} --from-file <file>`)]
     case "open_github_access":
-      return []
+      // Доступ проекта к GitHub: ключ проекта или личный ключ (лесенка ключей).
+      return [d(action, `osina project github set --token --project ${project} --from-file <file>`), d("me.github-token-set", "osina me github-token-set --from-file <file>")]
     default:
       return assertNever(button)
   }
@@ -1037,13 +1090,37 @@ const gate2NoCardOutcome = (f: CliAttentionFacts, prId: string, since: string | 
 const acceptedTailOutcome = (f: CliAttentionFacts, tail: CliAcceptedTail): Outcome => {
   const t = f.taskId
   switch (tail.kind) {
-    case "revert_stopped":
-      return {
-        kind: "needs-human-unknown",
-        action: null,
-        summary: "The task is accepted, but the PR set revert stopped halfway; decide in the browser (retry the revert or close)",
-        read: [`osina task view ${t}`],
+    // Веб — три ветки `mergeSetStep` (nextStep.ts): откат невозможен или
+    // выключен — только «Закрыть без принятия»; откат отменён частично —
+    // «Открыть откат»; иначе «Повторить» (откатить влитое) и «Открыть откат».
+    case "revert_stopped": {
+      const read = [`osina task view ${t}`, `osina pr view ${t}`]
+      if (tail.revertOff === true || (tail.revertCode ?? null) !== null) {
+        return {
+          kind: "decision",
+          action: "task.review.close",
+          summary: `The task is accepted, but the PR set revert stopped halfway, and a revert ${tail.revertOff === true ? "is turned off on this server" : `cannot be made here (${tail.revertCode ?? ""})`}: what remains is closing the task without acceptance`,
+          read,
+          decide: [d("task.review.close", `osina task review close ${t}`)],
+        }
       }
+      if (tail.partial === true) {
+        return {
+          kind: "decision",
+          action: "task.revert",
+          summary: "The task is accepted, but its revert was cancelled partly: the task's code is already removed from part of the repositories; open the revert again",
+          read,
+          decide: [d("task.revert", `osina task revert ${t}`)],
+        }
+      }
+      return {
+        kind: "decision",
+        action: "task.revert-merged",
+        summary: "The task is accepted, but the PR set revert stopped halfway: the task's code is removed only from part of the repositories; retry reverting what is merged, or open a new revert",
+        read,
+        decide: [d("task.revert-merged", `osina task revert-merged ${t}`), d("task.revert", `osina task revert ${t}`)],
+      }
+    }
     case "unmerged":
       // Система уже влила PR, монитор ещё не увидел (E1): «Влить» здесь лишнее.
       if (tail.mergedBySystem === true) {
@@ -1090,8 +1167,15 @@ const acceptedTailOutcome = (f: CliAttentionFacts, tail: CliAcceptedTail): Outco
         }
       }
       const [main] = tail.actions
+      // Действий нет и в вебе (рычаг автотестов выключен): делать нечего, только знать.
       if (main === undefined) {
-        return { kind: "needs-human-unknown", action: null, summary: "The task is accepted, but the tests PR is not finished; open the task in the browser", read: [] }
+        return {
+          kind: "closed",
+          action: null,
+          closedAs: "accepted",
+          summary: "The task is accepted; its autotests did not reach a PR, and this server has no action for that (autotests are turned off for re-runs)",
+          read: [`osina task view ${t}`, `osina task log ${t}`],
+        }
       }
       return {
         kind: "decision",
@@ -1311,7 +1395,7 @@ const cardOutcome =(card: CliAttentionCard, f: CliAttentionFacts): Outcome => {
                   `autotest coverage not confirmed (${cov.covered} of ${cov.total} criteria): the tests ran green, but the project's test command does not show which tests passed, so no tests PR is opened — check the criteria yourself`,
                 ]
               : []),
-            ...(partial && cov.undecided > 0 ? ["uncovered criteria can be left as is or promised “I will do…” in the browser"] : []),
+            ...(partial && cov.undecided > 0 ? ["uncovered criteria can be left as is or promised “I will do…”: osina task coverage decide"] : []),
             ...(f.testsPrRedBeforeCode === true
               ? ["the tests PR checks are red because the task's code is not merged yet — expected: after acceptance merges the code, they run again on their own"]
               : []),
@@ -1326,13 +1410,21 @@ const cardOutcome =(card: CliAttentionCard, f: CliAttentionFacts): Outcome => {
             read: [`osina task view ${t}`, `osina contract view ${t}`, ...(partial ? [`osina task coverage view ${t}`] : [])],
             decide: [
               ...(noVerdict ? [d("task.aqa", `osina task aqa ${t}`)] : []),
+              ...(partial && (cov?.undecided ?? 0) > 0
+                ? [
+                    d("task.coverage.decide", `osina task coverage decide ${t} --criterion <id> --leave`),
+                    d("task.coverage.decide", `osina task coverage decide ${t} --criterion <id> --will-do "<what you will do>"`),
+                  ]
+                : []),
               d("task.return", `osina task return ${t} "<what did not match>"`),
               d("task.approve", `osina task approve ${t}`),
             ],
           }
         }
+        // Номера гейта нет — какой гейт, не знает и программа: решить по
+        // карточке может только человек, увидев её (прочитать её можно здесь).
         case null:
-          return { ...base, kind: "needs-human-unknown", action: null, summary: "A gate card without a number; open the task in the browser", read: [] }
+          return { ...base, kind: "needs-human-unknown", action: null, summary: "A gate card without a gate number: this version cannot tell which gate it is; read the card, a person decides in the browser", read: [logFrom, `osina task view ${t}`] }
         default:
           return assertNever(gateNo)
       }
@@ -1414,13 +1506,14 @@ const cardOutcome =(card: CliAttentionCard, f: CliAttentionFacts): Outcome => {
     }
     case "pr-set-close-failed":
       return { ...base, kind: "decision", action: "task.close-prs", summary: "GitHub did not close some PRs of the closed task", read: [`osina pr view ${t}`], decide: [d("task.close-prs", `osina task close-prs ${t}`)] }
+    // Справочные записи ответа не ждут (`CARD_CLASS` — info): прочитать, и всё.
     case "tool-trace":
     case "stage-note":
     case "verdict":
     case "artifact":
     case "role-report":
     case "onboarding-card":
-      return { ...base, kind: "needs-human-unknown", action: null, summary: "A feed entry is waiting for the person; open the task in the browser", read: [] }
+      return { ...base, kind: "working", action: null, summary: "A feed entry for reading; it needs no answer", read: [logFrom, `osina task wait ${t}`], workingStage: null }
     default:
       return assertNever(card.messageKind)
   }
@@ -1480,15 +1573,19 @@ const failureOutcome = (f: CliAttentionFacts, run: CliAttentionRun): Outcome => 
       since: run.createdAt,
     }
   }
-  const mainAction = cliTriageButtonAction(main, card.stepKind)
+  const vendor = f.aiVendor ?? "anthropic"
+  const mainAction = cliTriageButtonAction(main, card.stepKind, vendor)
   const level = mainAction === null ? null : cliActionLevel(mainAction)
+  const keyFix = main === "open_project_key" || main === "open_personal_key" || main === "open_github_access"
   if (level === null) {
     return {
       kind: "needs-browser",
       action: null,
       level: null,
       refs,
-      summary: `Failure at the “${stepTitleOf(card.stepKind)}” step: fixed in the key or access settings (browser)`,
+      summary: keyFix
+        ? `Failure at the “${stepTitleOf(card.stepKind)}” step: the OpenAI key or the ChatGPT sign-in needs fixing; the person does it in the browser (Settings, or the project settings), then retries the step`
+        : `Failure at the “${stepTitleOf(card.stepKind)}” step: its main button has no command in this version (browser)`,
       detail: card.summary,
       read: [view],
       since: run.createdAt,
@@ -1501,10 +1598,12 @@ const failureOutcome = (f: CliAttentionFacts, run: CliAttentionRun): Outcome => 
     level,
     refs,
     ...(retries ? { retryVia: cliFailureRetryVia(card.stepKind, check) } : {}),
-    summary: `Failure at the “${stepTitleOf(card.stepKind)}” step`,
+    summary: keyFix
+      ? `Failure at the “${stepTitleOf(card.stepKind)}” step: a key needs fixing; the person gives a working key as a file, then retry the step`
+      : `Failure at the “${stepTitleOf(card.stepKind)}” step`,
     detail: card.summary,
     read: [view],
-    decide: card.buttons.flatMap((b) => failureButtonCommand(b, card.stepKind, t)),
+    decide: card.buttons.flatMap((b) => failureButtonCommand(b, card.stepKind, t, f.projectId, vendor)),
     since: run.createdAt,
   }
 }
@@ -1529,13 +1628,39 @@ const stoppedOutcome = (f: CliAttentionFacts, base: { readonly since: string | n
   }
 }
 
+/** Команда кнопки быстрого действия роли — та же ручка, что у кнопки веба. ИСЧЕРПЫВАЮЩЕ. */
+const quickActionCommand = (kind: OnboardingQuickAction["kind"], f: CliAttentionFacts): readonly Decide[] => {
+  const p = f.projectId
+  const run = f.run === null ? "" : ` --run ${f.run.id}`
+  switch (kind) {
+    // Готовый ответ — реплика (`task.say` уже в списке); «Паспорт» — чтение.
+    case "reply":
+    case "open_passport":
+      return []
+    // Веб прячет «Проверить запуск», если проект проверяется не в нашем превью (`quickActionsFor`).
+    case "launch_check":
+      return f.launchCheckAllowed === false ? [] : [d("project.launch.check", `osina project launch check --project ${p}`)]
+    case "create_task":
+      return [d("task.create", `osina task create --project ${p} --title "<title from the card>" --brief "<text from the card>"`)]
+    // Прогон разговора — как у кнопки веба: «Паспорт подтверждён» ляжет в его ленту.
+    case "confirm_passport":
+      return [d("project.passport.confirm", `osina project passport confirm --project ${p}${run}`)]
+    case "refresh_workspace":
+      return [d("project.refresh", `osina project refresh ${p}${run}`)]
+    default:
+      return assertNever(kind)
+  }
+}
+
 /**
  * Разговор с ролью чата (Д1, Д7, Д9). Ответ роли, предложение передать
  * Менеджеру и повтор после сбоя — реплика в ленту (`task.say`, уровень
  * «работа»): это не решение человека, договорённость всё равно идёт через
- * Гейт 1. Кнопки, которые делают что-то кроме готового ответа (проверка
- * запуска, «Всё верно», новая задача, обновление копии, паспорт), агенту не
- * отдаются: это нажатие человека в браузере.
+ * Гейт 1. Кнопки быстрых действий — та же ручка, что у кнопки веба: проверка
+ * запуска, новая задача (заголовок и текст — из карточки в ленте), «Всё
+ * верно» (решение человека: `who` — `human-decision`), обновление копии;
+ * «Паспорт» — чтение. Нажатие остаётся выбором человека: команды — варианты,
+ * а не поручение агенту.
  */
 const chatOutcome = (f: CliAttentionFacts, tail: CliChatTail): Outcome => {
   const t = f.taskId
@@ -1578,10 +1703,11 @@ const chatOutcome = (f: CliAttentionFacts, tail: CliChatTail): Outcome => {
       }
       return {
         ...base,
-        kind: "needs-browser",
-        action: null,
-        summary: `The Assistant offers buttons that a person presses in the browser (${[...new Set(tail.actions)].join(", ")})`,
-        read: [logFrom],
+        kind: "reply",
+        action: "task.say",
+        summary: `The ${f.mode === "onboarding" ? "role" : "Assistant"} offers buttons (${[...new Set(tail.actions)].join(", ")}) and waits; each button has a command below (its text is in the card in the feed); pressing one is the person's choice`,
+        read: [logFrom, ...(tail.actions.includes("open_passport") ? [`osina project passport view --project ${f.projectId}`] : [])],
+        decide: [d("task.say", `osina task say ${t} "<message>"`), ...[...new Set(tail.actions)].flatMap((k) => quickActionCommand(k, f))],
       }
     case "failed":
       if (f.run?.stoppedByHuman === true) return stoppedOutcome(f, base)
@@ -1655,13 +1781,14 @@ const runOutcome = (f: CliAttentionFacts, run: CliAttentionRun): Outcome => {
           action: "project.launch.confirm",
           summary: "The project conversation is waiting for a decision on the “Launch” / “Acceptance” step",
           read: [`osina ${cliCommandOf("project.launch.view")} --project ${f.projectId}`],
-          decide: [d("project.launch.confirm", `osina ${cliCommandOf("project.launch.confirm")} --project ${f.projectId}`)],
+          decide: [
+            d("project.launch.confirm", `osina ${cliCommandOf("project.launch.confirm")} --project ${f.projectId}`),
+            d("project.launch.decline", `osina ${cliCommandOf("project.launch.decline")} --project ${f.projectId}`),
+          ],
           since: run.createdAt,
         }
       }
-      if (run.awaitsSetup) {
-        return { kind: "needs-browser", action: null, summary: "Set up where to check (project Passport → “Where to check”)", read: [], since: run.createdAt }
-      }
+      if (run.awaitsSetup) return setupOutcome(f, run.createdAt)
       if (run.liveStage !== null) return run.liveStageOverdue === true ? stuckTurnOutcome(f, run) : working(`Working: ${stageTitle(run.liveStage)}`)
       if (f.gate2Open !== null) return gate2NoCardOutcome(f, f.gate2Open.prId, run.createdAt)
       // Человек написал после круга, и роль чата ответила, упала или вот-вот начнёт.
@@ -1702,6 +1829,93 @@ const runOutcome = (f: CliAttentionFacts, run: CliAttentionRun): Outcome => {
   }
 }
 
+/**
+ * «Настройте, где проверять» (`setup_required`): сохранить последнюю прошедшую
+ * проверку тестового окружения стендом (ключ «настройки») или сказать «этот
+ * проект не проверяем» (решение человека). После любого из двух ждавшие задачи
+ * продолжаются сами. Сам запуск у нас — шаг «Запуск» (`project launch view`).
+ */
+const setupOutcome = (f: CliAttentionFacts, since: string | null): Outcome => {
+  const p = f.projectId
+  const read = [`osina project check-setup view --project ${p}`, `osina project launch view --project ${p}`]
+  // Блокировку «где проверять» на стенде выключили: держать задачу нечему — повторить проверку.
+  if (f.checkSetupBlock === false) {
+    return {
+      kind: "decision",
+      action: f.stopCheck === "aqa" ? "task.aqa" : "task.qa",
+      summary: "The check waited for “Where to check”, but that hold is turned off on this server now: retry the check",
+      read: [`osina task view ${f.taskId}`],
+      decide: [f.stopCheck === "aqa" ? d("task.aqa", `osina task aqa ${f.taskId} --external`) : d("task.qa", `osina task qa ${f.taskId} --external`)],
+      since,
+    }
+  }
+  const refuse = d("project.check-setup.refuse", `osina project check-setup refuse --project ${p}`)
+  if (f.standCheckOk === false) {
+    return {
+      kind: "decision",
+      action: "project.check-setup.refuse",
+      summary:
+        "Nowhere to check this task: there is no passed test-environment check to save as the stand. Set up the launch here (project launch view), or check the test environment in the browser (Passport → “Where to check”), or mark the project as not checked by a person",
+      read,
+      decide: [refuse],
+      since,
+    }
+  }
+  return {
+    kind: "decision",
+    action: "project.check-setup.stand",
+    summary:
+      "Nowhere to check this task: set up “Where to check” — save the latest passed test-environment check as the stand, or mark the project as not checked by a person; then the waiting tasks continue on their own",
+    read,
+    decide: [d("project.check-setup.stand", `osina project check-setup stand --project ${p}`), refuse],
+    since,
+  }
+}
+
+/**
+ * Способ «Проверяю сам»: версия на стенде человека (`self_check_ready`), а
+ * карточки «Проверьте на своём стенде» сейчас нет — человек проверяет у себя
+ * и отмечает критерии «Сошлось» (id критериев — в `contract view --json`).
+ */
+const selfCheckReadyOutcome = (f: CliAttentionFacts, since: string | null): Outcome => ({
+  kind: "decision",
+  action: "task.criterion.human-check",
+  summary: "The version is on the person's own environment: the person checks each criterion there and marks the matching ones “Matches”",
+  read: [`osina contract view ${f.taskId} --json`, `osina task view ${f.taskId}`],
+  decide: [d("task.criterion.human-check", `osina task criterion human-check ${f.taskId} --criterion <id>`)],
+  since,
+})
+
+/**
+ * Проверка остановилась на стороне владельца проекта (выкладка, превью, доступ,
+ * ключ GitHub): починить это можно только там, у владельца; потом — «Повторить
+ * проверку» (`--external`, как кнопка веба), при части отметок — «Принять без
+ * проверки», у способа «Проверяю сам» — «Не ждать, проверю сам», у «выкладка
+ * не пришла» — дольше ждать выкладку (настройка проекта).
+ */
+const ownerSideOutcome = (f: CliAttentionFacts, code: string, since: string | null, lead = `The check is waiting for a fix on the project owner's side: ${stopWordOf(code)}. Fix it there, then retry the check`): Outcome => {
+  const t = f.taskId
+  const self = f.selfCheck === true
+  // «Проверить выкладку снова» способа «Проверяю сам» — те же автотесты с `--external`.
+  const check: CliFailedCheck = self ? "aqa" : (f.stopCheck ?? "qa")
+  const retry = d(check === "aqa" ? "task.aqa" : "task.qa", `osina task ${check} ${t} --external`)
+  const notWait = self && (SELF_CHECK_NOT_WAITING_FROM as readonly string[]).includes(code)
+  const unverified = (ACCEPT_UNVERIFIED_STOP_CODES as readonly string[]).includes(code)
+  return {
+    kind: "decision",
+    action: retry.action,
+    summary: `${lead}${unverified ? ", or accept without the check" : ""}${notWait ? ", or stop waiting and check it yourself" : ""}`,
+    read: [`osina task view ${t}`],
+    decide: [
+      retry,
+      ...(notWait ? [d("task.external-wait-cancel", `osina task external-wait-cancel ${t}`)] : []),
+      ...(unverified ? [d("task.approve", `osina task approve ${t} --unverified`)] : []),
+      ...(code === "staging_not_updated" ? [d("project.acceptance.staging-wait", `osina project acceptance staging-wait --project ${f.projectId} --minutes <minutes>`)] : []),
+    ],
+    since,
+  }
+}
+
 const stopOutcome = (f: CliAttentionFacts, code: string, run: CliAttentionRun | null): Outcome | null => {
   const cls = stopClassOf(code)
   const since = run?.createdAt ?? null
@@ -1724,8 +1938,15 @@ const stopOutcome = (f: CliAttentionFacts, code: string, run: CliAttentionRun | 
           since,
         }
       }
-      return { kind: "needs-browser", action: null, summary: `The check is waiting for an action on the project owner's side: ${stopWordOf(code)}`, read: [`osina task view ${f.taskId}`], since }
+      if (code === "setup_required") return setupOutcome(f, since)
+      if (code === "self_check_ready") return selfCheckReadyOutcome(f, since)
+      return ownerSideOutcome(f, code, since)
     case "decision": {
+      // «Проверяю сам»: у остановки ожидания веб даёт «Проверить выкладку снова»
+      // и «Не ждать» (`SELF_CHECK_RETRY_FROM` / `SELF_CHECK_NOT_WAITING_FROM`).
+      if (f.selfCheck === true && (SELF_CHECK_NOT_WAITING_FROM as readonly string[]).includes(code)) {
+        return ownerSideOutcome(f, code, since, `The check stopped: ${stopWordOf(code)}. Retry the check`)
+      }
       const unverified = (ACCEPT_UNVERIFIED_STOP_CODES as readonly string[]).includes(code)
       return {
         kind: "decision",
@@ -1748,6 +1969,27 @@ const stopOutcome = (f: CliAttentionFacts, code: string, run: CliAttentionRun | 
 export const CLI_REVERTED_RETURN_TEXT =
   "This task's merge was reverted: the task's code is no longer in the merge branch. A new round from the merge branch is needed."
 
+/**
+ * Задача без прогонов. «Запустить» (▶ в вебе) — только у той, что сервер
+ * отметит к запуску (`claimTasksForStart`): взята из трекера, там не закрыта,
+ * запуск ещё не отмечен. Отмечен — запуск идёт; закрыта в трекере — запускать
+ * нечего.
+ */
+const runlessOutcome = (f: CliAttentionFacts): Outcome => {
+  const t = f.taskId
+  const source = f.importSource ?? null
+  if (source === null) return { kind: "needs-human-unknown", action: null, summary: "The task has no runs yet and was not taken from a tracker", read: [`osina task view ${t}`] }
+  if (f.importClosed === true) return { kind: "closed", action: null, summary: `The task was taken from ${source}, and the issue is closed there: there is nothing to start`, read: [`osina task view ${t}`] }
+  if (f.startPending === true) return { kind: "working", action: null, summary: "The task is starting: the Manager takes it", read: [`osina task wait ${t}`], workingStage: null }
+  return {
+    kind: "decision",
+    action: "task.start",
+    summary: `The task was taken from ${source} and has not started yet: start it, and the Manager takes it`,
+    read: [`osina task view ${t}`],
+    decide: [d("task.start", `osina task start ${t}`)],
+  }
+}
+
 /** Главный разбор: что задаче нужно сейчас. */
 const outcomeOf = (f: CliAttentionFacts, blocking: readonly CliAttentionCard[]): Outcome => {
   const t = f.taskId
@@ -1761,7 +2003,7 @@ const outcomeOf = (f: CliAttentionFacts, blocking: readonly CliAttentionCard[]):
     const how = f.closedAs === "accepted" ? "accepted" : f.closedAs === "reverted" ? "reverted" : "closed without acceptance"
     return { kind: "closed", action: null, closedAs: f.closedAs, summary: `The task is ${how}`, read: [`osina task view ${t}`] }
   }
-  if (run === null) return { kind: "needs-human-unknown", action: null, summary: "The task has no runs yet", read: [] }
+  if (run === null) return runlessOutcome(f)
   if (f.revertPending) {
     return {
       kind: "decision",

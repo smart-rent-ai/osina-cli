@@ -254,7 +254,9 @@ const reviewClose = decision({
   examples: ["osina task review close 3f9a1c07 --dry-run"],
   build: async (_ctx, t) => {
     // Кнопка «Закрыть без принятия» есть и у карточки сбоя — там карточки проверки нет.
-    if (t.attention?.kind !== "failure" && (await readReview(t)).review === null) throw noReview(t)
+    // и у хвоста принятой задачи «откат невозможен» (веб: `mergeSetStep`) — «что нужно» сам называет эту команду.
+    const offered = [...(t.attention?.nextDecide ?? []), ...(t.attention?.nextDecideForPerson ?? [])].some((x) => x.command.startsWith("osina task review close "))
+    if (t.attention?.kind !== "failure" && !offered && (await readReview(t)).review === null) throw noReview(t)
     return { action: "task.review.close", params: taskParam(t), body: { action: "close" }, what: `Close task #${short(t.taskId ?? "")} without acceptance`, after: ["the task closes without acceptance; there will be no new rounds"] }
   },
   out: (ctx, t) => print(ctx, { taskId: t.taskId, action: "close" }, ["The task is closed without acceptance."]),
@@ -462,6 +464,95 @@ const coverageDone = decision({
     }
   },
   out: (ctx, t, body) => print(ctx, { rerun: str(obj(body).rerun)?.replace(/_/g, "-") ?? null }, ["Marked “Done”.", waitHint(t)]),
+})
+
+const CRITERION_ID_FLAG: FlagSpec = { name: "criterion", type: "string", value: "<id>", help: "Criterion (an id from osina task coverage view)" }
+
+const criterionOf = (ctx: Ctx, command: string, from: string): string => {
+  const criterion = flagString(ctx.values, "criterion")
+  if (criterion === undefined || criterion === "") throw usageError(`--criterion <id> is required (from ${from})`, command, "missing-param")
+  return criterion
+}
+
+const coverageDecide = decision({
+  action: "task.coverage.decide",
+  summary: "Decide on a criterion autotests do not cover: leave it as is or promise “I will do…”",
+  flags: [
+    CRITERION_ID_FLAG,
+    { name: "leave", type: "boolean", help: "“Leave as is”: the criterion stays without an autotest" },
+    { name: "will-do", type: "string", value: "<what you will do>", help: "“I will do…”: what the person will do to cover the criterion" },
+  ],
+  details: [
+    "The buttons of the coverage card at Gate 4. Exactly one of --leave and --will-do. After “I will do…” Gate 4 waits for “Done”: osina task coverage done.",
+    "Already covered: exit code 3 coverage-not-uncovered. In --json: taskId, criterionId, decision (leave | human-action).",
+  ],
+  examples: [
+    "osina task coverage decide 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-000000000001 --leave --dry-run",
+    'osina task coverage decide 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-000000000001 --will-do "I will add an end-to-end test for the form" --expect <state-token> --yes',
+  ],
+  build: async (ctx, t) => {
+    const criterion = criterionOf(ctx, "task coverage decide", "osina task coverage view")
+    const leave = flagBool(ctx.values, "leave")
+    const note = flagString(ctx.values, "will-do")?.trim()
+    if (leave === (note !== undefined)) throw usageError("Choose one: --leave or --will-do \"<what you will do>\"", "task coverage decide", "missing-param")
+    if (note === "") throw usageError("--will-do needs the text of what you will do", "task coverage decide", "missing-param")
+    return {
+      action: "task.coverage.decide",
+      params: new Map([["task", t.taskId ?? ""], ["criterion", criterion]]),
+      body: note === undefined ? { decision: "leave" } : { decision: "human_action", note },
+      what: note === undefined ? `Leave criterion ${short(criterion)} without an autotest` : `Promise “I will do…” on criterion ${short(criterion)} (${note.length} characters)`,
+      after: [note === undefined ? "the criterion stays uncovered; Gate 4 can be decided" : "Gate 4 waits for “Done” on this criterion: osina task coverage done"],
+    }
+  },
+  out: (ctx, t) => {
+    const leave = flagBool(ctx.values, "leave")
+    return print(ctx, { taskId: t.taskId, criterionId: flagString(ctx.values, "criterion") ?? null, decision: leave ? "leave" : "human-action" }, [leave ? "Left as is." : "“I will do…” recorded.", `See: osina task coverage view ${t.taskId ?? ""}`])
+  },
+})
+
+// ── Способ «Проверяю сам»: отметка критерия и «Не ждать» ────────────────
+
+const humanCheck = decision({
+  action: "task.criterion.human-check",
+  summary: "Mark a criterion “Matches” after checking it yourself (the “I check myself” way)",
+  flags: [{ ...CRITERION_ID_FLAG, help: "Criterion (an id from osina contract view <task> --json)" }],
+  details: [
+    "The person checked the criterion on their own environment and it matches. “Does not match” is a comment to the Developer: osina task review return (on the “Your check is needed” card).",
+    "Only a criterion the person checks, on the current contract of an open task; otherwise the server refuses (exit code 3). In --json: criterionId, verdict.",
+  ],
+  examples: ["osina task criterion human-check 3f9a1c07 --criterion 5d2e0b1a-0000-4000-8000-000000000001 --dry-run"],
+  build: async (ctx, t) => {
+    const criterion = criterionOf(ctx, "task criterion human-check", "osina contract view <task> --json")
+    return {
+      action: "task.criterion.human-check",
+      params: new Map([["criterion", criterion]]),
+      body: { verdict: "ok" },
+      what: `Mark criterion ${short(criterion)} of task #${short(t.taskId ?? "")} “Matches”`,
+      after: ["the criterion counts as checked by the person"],
+    }
+  },
+  out: (ctx, t, body) => print(ctx, { criterionId: str(obj(body).criterionId), verdict: "ok" }, ["Marked “Matches”.", waitHint(t)]),
+})
+
+const externalWaitCancel = decision({
+  action: "task.external-wait-cancel",
+  summary: "“Do not wait” for the test environment: stop waiting for the deployment",
+  details: [
+    "Waiting for the deployment ends: the check stops with “Retry the check” (osina task qa | aqa <task> --external). With “I check myself” the person checks right away, and the version on the environment is marked unconfirmed.",
+    "Not waiting: exit code 3 external-wait-absent. In --json: taskId, kind (self-check-ready | null).",
+  ],
+  examples: ["osina task external-wait-cancel 3f9a1c07 --dry-run"],
+  build: async (_ctx, t) => ({
+    action: "task.external-wait-cancel",
+    params: taskParam(t),
+    body: {},
+    what: `Stop waiting for the test environment for task #${short(t.taskId ?? "")}`,
+    after: ["the check does not wait for the deployment any more"],
+  }),
+  out: (ctx, t, body) => {
+    const kind = str(obj(body).kind)
+    return print(ctx, { taskId: t.taskId, kind: kind?.replace(/_/g, "-") ?? null }, [kind === "self_check_ready" ? "Not waiting: check it yourself on your environment." : "Not waiting: the check is stopped.", `What the task needs now: osina task attention ${t.taskId ?? ""}`])
+  },
 })
 
 // ── Команда на сервере (SSH), спор веток ────────────────────────────────
@@ -721,6 +812,50 @@ const closeRoundPrs = decision({
 })
 
 const revertClose = simpleTask("task.revert-close", "The revert is merged: close the task", "the task closes after the merged revert", "The task is closed after the revert.", true)
+/** Ожидание «Откатить влитое» словами: почему откат ещё не заведён (`RevertMergedOutcome.waiting`). */
+const REVERT_WAIT_WORD: Readonly<Record<string, string>> = {
+  merge: "a PR is being merged right now",
+  busy: "the system is busy with the task's PRs",
+  monitor: "GitHub merged a PR, and the system has not seen it yet",
+  github: "GitHub did not answer",
+  run: "a role is still stopping",
+}
+
+const revertMerged = decision({
+  action: "task.revert-merged",
+  summary: "Revert what is already merged (the PR set revert stopped halfway)",
+  details: [
+    "The unmerged PRs of the task close on GitHub, and the merged ones get revert PRs. Then the revert goes as usual: its checks, then merge it (osina pr merge) or cancel it (osina task revert-cancel).",
+    "The server answers: created (exit code 0); waiting with a reason (exit code 0: the system finishes it on its own, the task feed shows when); stopped with a reason (exit code 3 revert-stopped: the revert cannot start; the feed has a card). Nothing is partly merged: exit code 3 revert-not-partial.",
+    "In --json: taskId, state (created | waiting | stopped), code.",
+  ],
+  examples: ["osina task revert-merged 3f9a1c07 --dry-run"],
+  build: async (_ctx, t) => ({
+    action: "task.revert-merged",
+    params: taskParam(t),
+    body: {},
+    what: "Revert what is already merged",
+    after: ["the unmerged PRs of the task close on GitHub, and the merged ones get revert PRs"],
+  }),
+  out: (ctx, t, body) => {
+    const b = obj(body)
+    const state = str(b.state) ?? "created"
+    const code = str(b.code)
+    if (state === "stopped") {
+      throw new CliError({
+        code: "revert-stopped",
+        exit: EXIT.refused,
+        message: `The revert of what is merged cannot start${code === null ? "" : ` (${code})`}; the task feed has a card`,
+        next: `What the task needs now: osina task attention ${t.taskId ?? ""}`,
+        details: { state, code },
+      })
+    }
+    return print(ctx, { taskId: t.taskId, state, code }, [
+      state === "waiting" ? `Reverting what is merged is waiting: ${(code === null ? null : REVERT_WAIT_WORD[code]) ?? code ?? "the system finishes it on its own"}.` : "Reverting what is merged started: the revert PRs are opened.",
+      waitHint(t),
+    ])
+  },
+})
 const testsMerge = simpleTask("task.tests-pr.merge", "Merge the task's autotests PR", "the autotests PR is merged into the main branch", "Autotests PR: merge sent.")
 const testsRerun = simpleTask("task.tests-pr.rerun", "Run the task autotests again", "AQA will run the autotests again", "The autotests started again.")
 const testsClose = simpleTask("task.tests-pr.close", "Close the autotests PR without merging", "the autotests PR closes without merging", "The autotests PR is closed.")
@@ -748,6 +883,9 @@ export const DECISION_COMMANDS: readonly Command[] = [
   taskAqa,
   coverageView,
   coverageDone,
+  coverageDecide,
+  humanCheck,
+  externalWaitCancel,
   sshApprove,
   sshReturn,
   conflictReturn,
@@ -763,6 +901,7 @@ export const DECISION_COMMANDS: readonly Command[] = [
   closePrs,
   closeRoundPrs,
   revertClose,
+  revertMerged,
   testsMerge,
   testsRerun,
   testsClose,

@@ -62,13 +62,13 @@ describe("osina x … и osina api: без --expect — код 2 до отпра
     expect(server.requests[0]?.url).toBe(`/api/cli/v1/check.reconfirm?task=${TID}&expect=${EXP}`)
   })
 
-  it("решение по проекту (x project launch decline): источник — project view", async () => {
-    const r = await osina(["x", "project", "launch", "decline", "--yes", "--json"], io())
+  it("решение по проекту (x project context confirm): источник — project view", async () => {
+    const r = await osina(["x", "project", "context", "confirm", "--document", "d1", "--yes", "--json"], io())
     expect(r.code).toBe(EXIT.usage)
     expect(parseJsonLine(r.out)).toMatchObject({ ok: false, error: { code: "expect-required", details: { expectBy: "project" } } })
     expect(r.out).toContain("osina project view")
     expect(server.requests).toHaveLength(0)
-    expect((await osina(["x", "project", "launch", "decline", "--expect", EXP, "--yes"], io())).code).toBe(EXIT.ok)
+    expect((await osina(["x", "project", "context", "confirm", "--document", "d1", "--expect", EXP, "--yes"], io())).code).toBe(EXIT.ok)
     expect(new URL(server.requests[0]?.url ?? "", "http://x").searchParams.get("expect")).toBe(EXP)
   })
 

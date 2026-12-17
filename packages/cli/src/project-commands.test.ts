@@ -945,3 +945,174 @@ describe("живой проход 15.12: код из GitHub заново — о�
     expect(idle.out).toContain(`osina project refresh ${PID}`)
   })
 })
+
+describe("полная поверхность CLI: «где проверять», инструкция, ожидание выкладки, отказ от запуска, ключи, трекер", () => {
+  const CHECK = "ac000000-0000-4000-8000-0000000000f1"
+  const setupView = (status: string) => ({ applies: true, localLaunch: false, stand: null, latestStandCheck: { checkId: CHECK, url: "https://staging.acme.test", status }, selfStand: null, refused: false, refusedByWay: false, expect: PEXP })
+
+  it("check-setup stand: берёт последнюю прошедшую проверку из «где проверять»; не прошла — код 3 без записи; «работа» — код 11", async () => {
+    serve({ level: "settings+decisions", handlers: { "project.check-setup.view": (_r, res) => json(res, 200, setupView("failed")) } })
+    const failed = await osina(["project", "check-setup", "stand", "--json"], io())
+    expect(failed.code).toBe(EXIT.refused)
+    expect(onlyJson(failed.out)).toMatchObject({ ok: false, error: { code: "check-setup-stand-not-latest-ok" } })
+    expect(writes()).toHaveLength(0)
+    serve({ level: "settings+decisions", handlers: { "project.check-setup.view": (_r, res) => json(res, 200, setupView("ok")), "project.check-setup.stand": (_r, res) => json(res, 200, setupView("ok")) } })
+    const ok = await osina(["project", "check-setup", "stand"], io())
+    expect(ok.code).toBe(EXIT.ok)
+    expect(writes().map(nameOf)).toEqual(["project.check-setup.stand"])
+    expect(JSON.parse(writes()[0]?.body ?? "{}")).toEqual({ checkId: CHECK })
+    await knownLevel("work")
+    expect((await osina(["project", "check-setup", "stand", "--check", CHECK], io())).code).toBe(EXIT.level)
+    expect(writes()).toHaveLength(0)
+  })
+
+  it("check-setup refuse — решение человека по проекту: без --expect с --yes — код 2; с отпечатком — {refused}; --undo снимает", async () => {
+    await knownLevel("settings+decisions")
+    serve({ level: "settings+decisions", handlers: { "project.check-setup.view": (_r, res) => json(res, 200, setupView("ok")), "project.check-setup.refuse": (_r, res) => json(res, 200, { ...setupView("ok"), refused: true }) } })
+    const none = await osina(["project", "check-setup", "refuse", "--yes", "--json"], io())
+    expect(none.code).toBe(EXIT.usage)
+    expect(onlyJson(none.out)).toMatchObject({ ok: false, error: { code: "expect-required", details: { expectBy: "project" } } })
+    const on = await osina(["project", "check-setup", "refuse", "--expect", PEXP, "--yes"], io())
+    expect(on.code).toBe(EXIT.ok)
+    const off = await osina(["project", "check-setup", "refuse", "--undo", "--expect", PEXP, "--yes"], io())
+    expect(off.code).toBe(EXIT.ok)
+    // Сервер оставил отказ (задан способом приёмки) — вывод говорит, что записано на деле.
+    expect(off.out).toContain("not checked by a person")
+    expect(writes().map((w) => JSON.parse(w.body))).toEqual([{ refused: true }, { refused: false }])
+    expect(new URL(writes()[0]?.url ?? "", "http://x").searchParams.get("expect")).toBe(PEXP)
+  })
+
+  it("check-instruction confirm: подтверждает то, что видно (черновик, иначе подтверждённое), с draftSeenAt; --dry-run ничего не шлёт", async () => {
+    await knownLevel("settings+decisions")
+    const view = {
+      programs: [
+        { id: PRG, name: "Сайт", kind: "web", sections: ["run", "loginPath"], confirmed: { run: "старое" }, draft: { run: "npm run dev", loginPath: "/login", database: { kind: "credential", name: "DB_URL" } }, updatedAt: "2026-12-07T10:00:00Z" },
+        { id: "p2", name: "API", kind: "api", sections: ["run"], confirmed: { run: "npm start" }, draft: null, updatedAt: null },
+      ],
+      launchPassthrough: false,
+      expect: PEXP,
+    }
+    serve({ level: "settings+decisions", handlers: { "project.check-instruction.view": (_r, res) => json(res, 200, view), "project.check-instruction.confirm": (_r, res) => json(res, 200, { ok: true }) } })
+    expect((await osina(["project", "check-instruction", "confirm", "--dry-run"], io())).code).toBe(EXIT.ok)
+    expect(writes()).toHaveLength(0)
+    const r = await osina(["project", "check-instruction", "confirm", "--expect", PEXP, "--yes"], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(JSON.parse(writes()[0]?.body ?? "{}")).toEqual({
+      programs: [
+        { programId: PRG, run: "npm run dev", database: { kind: "credential", name: "DB_URL" }, loginPath: "/login", draftSeenAt: "2026-12-07T10:00:00Z" },
+        { programId: "p2", run: "npm start", draftSeenAt: null },
+      ],
+    })
+  })
+
+  it("acceptance staging-wait: --minutes в пределах 10–1440 или --default (null); вне пределов — код 2 без записи", async () => {
+    serve({ level: "settings+decisions", handlers: { "project.acceptance.staging-wait": (_r, res) => json(res, 200, {}) } })
+    expect((await osina(["project", "acceptance", "staging-wait", "--minutes", "5"], io())).code).toBe(EXIT.usage)
+    expect((await osina(["project", "acceptance", "staging-wait"], io())).code).toBe(EXIT.usage)
+    expect(writes()).toHaveLength(0)
+    expect((await osina(["project", "acceptance", "staging-wait", "--minutes", "90"], io())).code).toBe(EXIT.ok)
+    expect((await osina(["project", "acceptance", "staging-wait", "--default"], io())).code).toBe(EXIT.ok)
+    expect(writes().map((w) => JSON.parse(w.body))).toEqual([{ minutes: 90 }, { minutes: null }])
+  })
+
+  it("launch decline — решение человека: «работа» — код 11; с отпечатком — POST с причиной", async () => {
+    await knownLevel("work")
+    expect((await osina(["project", "launch", "decline", "--expect", PEXP, "--yes"], io())).code).toBe(EXIT.level)
+    await knownLevel("settings+decisions")
+    serve({ level: "settings+decisions", handlers: { "project.launch.decline": (_r, res) => json(res, 200, { required: true, state: "declined" }) } })
+    const r = await osina(["project", "launch", "decline", "--reason", "Только на серверах заказчика", "--expect", PEXP, "--yes"], io())
+    expect(r.code).toBe(EXIT.ok)
+    expect(r.out).toContain("declined")
+    expect(writes().map(nameOf)).toEqual(["project.launch.decline"])
+    expect(JSON.parse(writes()[0]?.body ?? "{}")).toEqual({ reason: "Только на серверах заказчика" })
+  })
+
+  it("ключи: project claude key-set, me claude-token-set, me github-token-set — только файлом или stdin, значение не в выводе; аргументом — код 2", async () => {
+    const CLAUDE = "sk-ant-oat01-VerySecretClaudeToken"
+    serve({
+      level: "settings+decisions",
+      handlers: {
+        "project.claude.key-set": (_r, res) => json(res, 200, { set: true }),
+        "me.claude-token-set": (_r, res) => json(res, 200, { set: true, verified: true }),
+        "me.github-token-set": (_r, res) => json(res, 200, { set: true, tokenKind: "classic", projectsChecked: 2, projectsGranted: 2 }),
+      },
+    })
+    const f = await file("claude", `${CLAUDE}\n`)
+    const p = await osina(["project", "claude", "key-set", "--from-file", f, "--acknowledge-api-billing", "--monthly-cap", "50"], io())
+    expect(p.code).toBe(EXIT.ok)
+    expect(JSON.parse(writes()[0]?.body ?? "{}")).toEqual({ key: CLAUDE, acknowledgeApiBilling: true, monthlyCapUsd: 50 })
+    const me = await osina(["me", "claude-token-set", "--from-file", "-"], io({ stdin: CLAUDE }))
+    expect(me.code).toBe(EXIT.ok)
+    expect(JSON.parse(writes()[1]?.body ?? "{}")).toEqual({ token: CLAUDE })
+    const gh = await osina(["me", "github-token-set", "--from-file", "-", "--json"], io({ stdin: GH_TOKEN }))
+    expect(gh.code).toBe(EXIT.ok)
+    expect(JSON.parse(writes()[2]?.body ?? "{}")).toEqual({ token: GH_TOKEN })
+    for (const r of [p, me, gh]) expect(r.out + r.err).not.toMatch(/VerySecretClaudeToken|SuperSecretToken/)
+    // Проект аргументом — подсказка про --project, а не «секрет аргументом»; ключ аргументом — секрет.
+    const projArg = await osina(["project", "claude", "key-set", "super-cats-site", "--from-file", f, "--json"], io())
+    expect(projArg.code).toBe(EXIT.usage)
+    expect(onlyJson(projArg.out)).toMatchObject({ ok: false, error: { code: "invalid-args" } })
+    expect(projArg.out).toContain("--project super-cats-site")
+    const keyArg = await osina(["project", "claude", "key-set", CLAUDE, "--json"], io())
+    expect(onlyJson(keyArg.out)).toMatchObject({ ok: false, error: { code: "secret-as-argument" } })
+    const arg = await osina(["me", "github-token-set", GH_TOKEN, "--json"], io())
+    expect(arg.code).toBe(EXIT.usage)
+    expect(onlyJson(arg.out)).toMatchObject({ ok: false, error: { code: "secret-as-argument" } })
+    expect(writes()).toHaveLength(3)
+  })
+
+  it("согласие платить через API — решение человека: ключ «настройки» с --acknowledge-api-billing — код 11 до чтения секрета и записи", async () => {
+    await knownLevel("settings")
+    const f = await file("claude-api", "sk-ant-api03-SecretApiKey\n")
+    const r = await osina(["project", "claude", "key-set", "--from-file", f, "--acknowledge-api-billing", "--json"], io())
+    expect(r.code).toBe(EXIT.level)
+    expect(writes()).toHaveLength(0)
+    serve({ level: "settings", handlers: { "project.claude.key-set": (_r, res) => json(res, 200, { set: true }) } })
+    expect((await osina(["project", "claude", "key-set", "--from-file", f], io())).code).toBe(EXIT.ok)
+  })
+
+  it("import run печатает и уже взятые раньше; task start: сервер ничего не запустил — код 3 task-start-ignored", async () => {
+    serve({
+      level: "settings+decisions",
+      handlers: {
+        "project.import.run": (_r, res) => json(res, 200, { created: [], alreadyImported: [{ taskId: TID, identifier: "ENG-12" }], skipped: [] }),
+        "task.start": (_r, res) => json(res, 200, { started: [], closed: [], fromSnapshot: [], failed: [], ignored: 1 }),
+      },
+    })
+    const run = await osina(["project", "import", "run", "--source", "linear", "--issue", "lin1"], io())
+    expect(run.code).toBe(EXIT.ok)
+    expect(run.out).toContain("Already taken earlier: 1.")
+    expect(run.out).toContain(TID)
+    const start = await osina(["task", "start", TID, "--json"], io())
+    expect(start.code).toBe(EXIT.refused)
+    expect(onlyJson(start.out)).toMatchObject({ ok: false, error: { code: "task-start-ignored" } })
+  })
+
+  it("трекер: linear-issues требует --team и шлёт teamId; import run — {source, issueIds}; task start — задача проекта", async () => {
+    serve({
+      level: "settings+decisions",
+      handlers: {
+        "project.import.linear-issues": (_r, res) => json(res, 200, { issues: [{ id: "lin1", identifier: "ENG-12", title: "Форма заявки", stateName: "Todo", importedTaskId: null }], nextCursor: null }),
+        "project.import.run": (_r, res) => json(res, 200, { created: [{ taskId: TID, identifier: "ENG-12" }], alreadyImported: [], skipped: [] }),
+        "task.start": (_r, res) => json(res, 200, { started: [{ taskId: TID }], closed: [], fromSnapshot: [], failed: [], ignored: 0 }),
+      },
+    })
+    expect((await osina(["project", "import", "linear-issues"], io())).code).toBe(EXIT.usage)
+    const list = await osina(["project", "import", "linear-issues", "--team", "team1"], io())
+    expect(list.code).toBe(EXIT.ok)
+    expect(list.out).toContain("lin1")
+    expect(new URL(server.requests.find((r) => nameOf(r) === "project.import.linear-issues")?.url ?? "", "http://x").searchParams.get("teamId")).toBe("team1")
+    expect((await osina(["project", "import", "run", "--source", "trello", "--issue", "lin1"], io())).code).toBe(EXIT.usage)
+    const run = await osina(["project", "import", "run", "--source", "linear", "--issue", "lin1"], io())
+    expect(run.code).toBe(EXIT.ok)
+    expect(run.out).toContain("osina task start")
+    const start = await osina(["task", "start", TID], io())
+    expect(start.code).toBe(EXIT.ok)
+    expect(start.out).toContain(`osina task wait ${TID}`)
+    expect(writes().map((w) => [nameOf(w), JSON.parse(w.body)])).toEqual([
+      ["project.import.run", { source: "linear", issueIds: ["lin1"] }],
+      ["task.start", { taskIds: [TID] }],
+    ])
+    expect(new URL(writes()[1]?.url ?? "", "http://x").searchParams.get("project")).toBe(PID)
+  })
+})

@@ -344,7 +344,7 @@ export const print = (ctx: Ctx, data: Readonly<Record<string, unknown>>, human: 
  * Ручные проверки (сервер подписывает их в ленте «Заявлено агентом…», а не
  * «принято через Osina CLI»): агент заявляет, что человек посмотрел.
  */
-const CLAIMED_CHECKS: ReadonlySet<string> = new Set(["project.launch.confirm", "check.approve", "check.decide", "check.return", "task.review.approve", "task.coverage.done"])
+const CLAIMED_CHECKS: ReadonlySet<string> = new Set(["project.launch.confirm", "check.approve", "check.decide", "check.return", "task.review.approve", "task.coverage.done", "task.criterion.human-check"])
 
 export const levelLine = (level: CliLevel, human: boolean, action?: string): string =>
   `Key level: ${LEVEL_LABEL[level]}. Human decision: ${

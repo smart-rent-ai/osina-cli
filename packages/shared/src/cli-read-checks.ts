@@ -89,6 +89,16 @@ const attentionCheck = (body: unknown, path = "attention"): string[] => [
 ]
 
 /** Описания ответов горячих действий чтения среза С3 — по стабильному имени. */
+/** Ответ ручек ключа API OpenAI: значение ключа не отдаётся никогда. */
+const openAiKeyCheck: CliShapeCheck = (body) =>
+  fields("openaiKey", body, { set: "boolean", active: "boolean", keyHint: "string?", updatedAt: "string?" })
+
+/** Ответ ручки поставщика ИИ проекта. */
+const aiVendorCheck: CliShapeCheck = (body) => [
+  ...fields("aiVendor", body, { openaiAvailable: "boolean", openaiPayable: "boolean", openaiStandPays: "boolean" }),
+  ...oneOf("aiVendor.aiVendor", field(body, "aiVendor"), ["anthropic", "openai"]),
+]
+
 export const CLI_READ_RESPONSE_CHECKS: Readonly<Record<string, CliShapeCheck>> = {
   // `GET /api/projects` — массив `Project`.
   "project.list": (body) => each("projects", body, (p, at) => fields(at, p, PROJECT)),
@@ -167,4 +177,14 @@ export const CLI_READ_RESPONSE_CHECKS: Readonly<Record<string, CliShapeCheck>> =
     ),
   ],
   "failure.view": (body) => fields("failure", body, { runId: "string?", startable: "boolean", triage: "object?" }),
+  // Поставщик ИИ и ключ API OpenAI (план `chatgpt-subscription`, срез 7):
+  // экран решает по этим полям, можно ли выбрать OpenAI.
+  "project.ai-vendor.view": aiVendorCheck,
+  "project.ai-vendor.set": aiVendorCheck,
+  "me.openai-key-view": (body) => [...openAiKeyCheck(body), ...fields("openaiKey", body, { openaiPayable: "boolean" })],
+  "me.openai-key-set": openAiKeyCheck,
+  "me.openai-key-remove": openAiKeyCheck,
+  "project.openai.key-view": openAiKeyCheck,
+  "project.openai.key-set": openAiKeyCheck,
+  "project.openai.key-remove": openAiKeyCheck,
 }
