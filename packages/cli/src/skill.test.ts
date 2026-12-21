@@ -8,7 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { describe, expect, it } from "vitest"
 import { EXIT } from "./errors.js"
-import { claudeSkillText, upsertSection } from "./skill.js"
+import { claudeSkillText, installedTargets, upsertSection } from "./skill.js"
 import { fakeIo, osina, parseJsonLine, type FakeIo, type FakeIoOptions } from "./test-helpers.js"
 import { CLI_VERSION } from "./version.js"
 
@@ -130,6 +130,83 @@ describe("osina skill install", () => {
     expect(upsertSection("<!-- osina:start --> только начало", S)).toBeNull()
     expect(upsertSection(`${S}\n${S}\n`, S)).toBeNull()
     expect(upsertSection("до\n<!-- osina:start -->\nстарое\n<!-- osina:end -->\nпосле\n", S)).toBe(`до\n${S}\nпосле\n`)
+  })
+
+  it("--all-detected (скрипт установки): все найденные агенты — по папке, по программе в PATH, по запустившему; никого — ничего не пишется, код 0", async () => {
+    const none = await home()
+    const r0 = await osina(["skill", "install", "--all-detected", "--json"], ioAt(none, { env: { PATH: "" } }))
+    expect(r0.code).toBe(EXIT.ok)
+    expect(parseJsonLine(r0.out)).toMatchObject({
+      ok: true,
+      data: { installed: [], note: "No AI agent found on this computer (Claude Code, Codex); nothing was written. To add the skill later: osina skill install" },
+    })
+    const text0 = await osina(["skill", "install", "--all-detected"], ioAt(none, { env: { PATH: "" } }))
+    expect(text0.out.trim().split("\n")).toEqual(["No AI agent found on this computer (Claude Code, Codex); nothing was written. To add the skill later: osina skill install"])
+    await expect(readFile(join(none, ".claude", "skills", "osina", "SKILL.md"), "utf8")).rejects.toThrow()
+
+    // Папка Claude Code есть, а codex — только программой в PATH: оба получают скилл.
+    const both = await home()
+    await mkdir(join(both, ".claude"))
+    const bin = await home()
+    await writeFile(join(bin, "codex"), "#!/bin/sh\n", { mode: 0o755 })
+    const r = await osina(["skill", "install", "--all-detected", "--json"], ioAt(both, { env: { PATH: bin } }))
+    expect((parseJsonLine(r.out) as { data: { installed: { target: string; outcome: string }[] } }).data.installed).toMatchObject([
+      { target: "claude", outcome: "created" },
+      { target: "codex", outcome: "created" },
+    ])
+    await expect(readFile(join(both, ".codex", "AGENTS.md"), "utf8")).resolves.toContain("<!-- osina:start -->")
+
+    // Запущено из Claude Code без папок и PATH — скилл Claude Code.
+    const running = await home()
+    const r2 = await osina(["skill", "install", "--all-detected", "--json"], ioAt(running, { env: { CLAUDECODE: "1", PATH: "" } }))
+    expect((parseJsonLine(r2.out) as { data: { installed: { target: string }[] } }).data.installed.map((i) => i.target)).toEqual(["claude"])
+  })
+
+  it("--refresh (osina update): обновляет только стоящие скиллы, новых не заводит; нечего обновлять — код 0", async () => {
+    const h = await home()
+    await mkdir(join(h, ".codex"))
+    await writeFile(join(h, ".codex", "AGENTS.md"), "# Мои правила\n")
+    const empty = await osina(["skill", "install", "--refresh", "--json"], ioAt(h))
+    expect(empty.code).toBe(EXIT.ok)
+    expect(parseJsonLine(empty.out)).toMatchObject({ data: { installed: [], note: "No agent skill from this program is installed in the home folder; nothing to refresh. To add one: osina skill install" } })
+    expect(await readFile(join(h, ".codex", "AGENTS.md"), "utf8")).toBe("# Мои правила\n")
+
+    await osina(["skill", "install", "--target", "claude"], ioAt(h))
+    const path = join(h, ".claude", "skills", "osina", "SKILL.md")
+    await writeFile(path, claudeSkillText().replace(`program version ${CLI_VERSION}`, "program version 0.0.1"))
+    const r = await osina(["skill", "install", "--refresh", "--json"], ioAt(h))
+    expect((parseJsonLine(r.out) as { data: { installed: { target: string; outcome: string }[] } }).data.installed).toEqual([{ target: "claude", path, outcome: "updated" }])
+    expect(await readFile(path, "utf8")).toBe(claudeSkillText())
+    // У Codex раздела не было — и не появился.
+    expect(await readFile(join(h, ".codex", "AGENTS.md"), "utf8")).toBe("# Мои правила\n")
+  })
+
+  it("--refresh: символическая ссылка на месте SKILL.md или AGENTS.md — «не стоит», молча пропускается, ничего не пишется", async () => {
+    const h = await home()
+    const victim = join(h, "victim.md")
+    await writeFile(victim, "чужой файл <!-- osina:start -->\n")
+    await mkdir(join(h, ".claude", "skills", "osina"), { recursive: true })
+    await symlink(victim, join(h, ".claude", "skills", "osina", "SKILL.md"))
+    await mkdir(join(h, ".codex"))
+    await symlink(victim, join(h, ".codex", "AGENTS.md"))
+    expect(installedTargets(ioAt(h))).toEqual([])
+    const r = await osina(["skill", "install", "--refresh", "--json"], ioAt(h))
+    expect(r.code).toBe(EXIT.ok)
+    expect(parseJsonLine(r.out)).toMatchObject({ data: { installed: [] } })
+    expect(r.err).toBe("")
+    expect(await readFile(victim, "utf8")).toBe("чужой файл <!-- osina:start -->\n")
+  })
+
+  it("--all-detected и --refresh — без --target, --project, --dir и друг друга (код 2)", async () => {
+    const h = await home()
+    for (const argv of [
+      ["--all-detected", "--target", "claude"],
+      ["--all-detected", "--project"],
+      ["--refresh", "--dir", "x"],
+      ["--all-detected", "--refresh"],
+    ]) {
+      expect((await osina(["skill", "install", ...argv], ioAt(h))).code, argv.join(" ")).toBe(EXIT.usage)
+    }
   })
 
   it("раздел AGENTS.md в пустой файл — без лишних строк", () => {

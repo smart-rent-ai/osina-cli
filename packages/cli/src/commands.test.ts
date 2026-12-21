@@ -375,6 +375,14 @@ describe("вход и хранение ключа", () => {
     await expect(stat(join(dir, "token"))).rejects.toThrow()
   })
 
+  it("готовый ключ (--with-token) прежний не гасит: его часто держат ещё в CI или на другой машине", async () => {
+    await osina(["login", "--with-token", "--store", "file"], loginIo())
+    const r = await osina(["login", "--with-token", "--store", "file"], loginIo({ stdin: "osk_NextTokenYYYYYYYYYYYYYYYYYYYYYY\n" }))
+    expect(r.code).toBe(EXIT.ok)
+    expect(server.requests.filter((q) => q.url === "/api/cli/v1/logout")).toHaveLength(0)
+    expect(r.out).not.toContain("Previous key")
+  })
+
   it("logout отзывает на сервере и удаляет файл", async () => {
     await osina(["login", "--with-token", "--store", "file"], loginIo())
     const r = await osina(["logout", "--json"], io({ env: { OSINA_TOKEN: undefined } }))

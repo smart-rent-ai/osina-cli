@@ -241,6 +241,13 @@ const webUrlOf = async (sess: Session, projectId: string): Promise<string> => st
  * `newProjectTaskMode`): задача в режиме `onboarding` с английским названием
  * из того же словаря (`roleMessages.onboardingTaskTitle`, сверяет тест).
  */
+/**
+ * Уровни ключа на весь онбординг — одной строкой (живой прогон 18.12: агент
+ * упирался в права по одному шагу и просил «Разрешить» четыре раза).
+ */
+export const ONBOARDING_LEVELS_HINT =
+  "Key levels for the whole onboarding: the GitHub key and acceptance rules need settings; the passport “All correct” and “The project works” need decisions. If the person asked you to do all of it, ask once: osina login --level settings+decisions."
+
 export const ONBOARDING_TASK_BODY = { title: "Project onboarding", mode: "onboarding" } as const
 
 /**
@@ -353,6 +360,7 @@ const projectCreate: Command = {
       "When the repository is bound but GitHub did not let the system in (no access, e.g. auth-failed), the output says what to ask the person for (next: the project settings link and the GitHub key rights; osina help project github set).",
       "With --onboarding, also starts the onboarding conversation (a task in onboarding mode, as the web does when a person creates a project): the system asks about the project and fills in the passport. It is a work action. When onboarding is turned off on the server, the program refuses before creating the project (exit code 3 onboarding-disabled).",
       "What next: onboarding, where the system gets to know the project. In the browser it is the project page; from the terminal: osina project passport view, osina project launch set, osina project acceptance view.",
+      ONBOARDING_LEVELS_HINT,
       "Requests: POST /api/cli/v1/project.create {name}; with --onboarding first GET config, then POST task.create {title, mode: onboarding}. The project response is not pinned.",
     ].join("\n"),
   examples: ['osina project create "super-cats-site" --description "Shelter site"', 'osina project create "super-cats-site" --onboarding', 'osina project create "super-cats-site" --repo acme/super-cats-site --json'],
@@ -406,6 +414,7 @@ const projectCreate: Command = {
         `Project “${foreignInline(name)}” created: ${id}`,
         ...(repo === undefined ? [] : [`Repository: ${dash(result.githubRepo)}${access === null ? "" : `; no access (${access.code})`}`]),
         ...(access === null ? [] : [`Next: ${access.next}`]),
+        ONBOARDING_LEVELS_HINT,
         ...(conversation === null
           ? [
               "Next is onboarding: the system gets to know the project (passport, launch command, acceptance method).",

@@ -399,8 +399,8 @@ const NO_EN: Readonly<Record<string, string>> = {
   "просмотр с побочным действием: может поднять превью и продлевает жизнь рабочего места":
     "a view with a side effect: it may start the preview and extends the workspace lifetime",
   "без флагов убирает только безопасное место (всё опубликовано)": "without flags it removes only a safe workspace (everything is published)",
-  "необратимое удаление материалов или настроек проекта: уровень «настройки» (ключ выпускается с паролем) по последствиям, конвейер этого не ждёт":
-    "irreversible deletion of project materials or settings: settings level (such a key is issued with a password) because of the consequences; the pipeline does not wait for it",
+  "необратимое удаление материалов или настроек проекта: уровень «настройки» по последствиям, конвейер этого не ждёт":
+    "irreversible deletion of project materials or settings: settings level because of the consequences; the pipeline does not wait for it",
   "необратимое удаление группы документов: уровень «настройки» по последствиям":
     "irreversible deletion of a document group: settings level because of the consequences",
   "настройка своего агента; конвейер её не ждёт": "a setting of a custom agent; the pipeline does not wait for it",

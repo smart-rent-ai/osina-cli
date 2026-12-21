@@ -2,7 +2,7 @@
 
 <!-- This file is generated from the program: pnpm --filter @self/cli docs. Do not edit by hand; a test compares it with the program. -->
 
-The `osina` program 0.14.9. All regular commands, in the same words as `osina help <command>`.
+The `osina` program 0.14.11. All regular commands, in the same words as `osina help <command>`.
 Principles, key levels, the server contract and open questions (in Russian): `docs/osina-cli.md`. Terms: `packages/cli/GLOSSARY.md`.
 
 ## Summary
@@ -92,10 +92,10 @@ If you are an agent (no terminal: stdin is not a TTY, each call is separate):
   After signing in, tell the person which account the key belongs to (data.user.email); if it is not theirs, run osina logout and start again.  
   Without a terminal, plain osina login behaves like --no-wait.  
   With --json, stdout holds only the JSON object; the instruction for the person is in error.details.instruction.  
-  The key level is work by default. Ask for --level decisions (or settings, settings+decisions) only when the person explicitly asked: they confirm it with their password.  
+  The key level is work by default. Ask for --level decisions (or settings, settings+decisions) only when the person explicitly asked: they pick the level on the page and press “Allow”.  
   The program registers the start of the sign-in on the server first, so the page shows the person when and from which address it began.  
 Levels: read — view only; work — drive tasks; settings — plus project settings and connections, no gate decisions; decisions — plus human decisions at gates, no settings; settings+decisions — both. Ask for the lowest level the job needs.  
-The link lives 10 minutes; the key is handed over once. The settings and decisions levels are confirmed with the person's password.  
+The link lives 10 minutes; the key is handed over once. No password is asked at any level: the person is already signed in to the app.  
 Exit codes: 12 login-waiting — the person has not pressed “Allow” yet; 3 login-denied — the person pressed “Decline” (do not repeat); 3 login-code-invalid — the code is mistyped; 3 login-code-other-sign-in — the code is from another sign-in; 4 login-expired — start again; 13 cli-off — terminal sign-in is turned off on the server.  
 A key issued in the browser (Settings → Access keys), for CI and servers:  
   pbpaste | osina login --with-token            (macOS: the key goes to the Keychain)  
@@ -129,6 +129,7 @@ osina login --with-token --url https://app.osina.ai
 | `--wait <duration>` | How long to wait for “Allow” in the browser: 90s, 5m (default and maximum 10m) |
 | `--with-token` | Read a ready key from stdin |
 | `--store <keychain|file>` | Where to store the key: the macOS Keychain (default on macOS) or a 0600 file in the config folder (default elsewhere) |
+| `--keep-previous` | Do not revoke the key this sign-in replaces (by default a browser sign-in revokes the previous saved key for this server, as osina logout does; --with-token never revokes) |
 
 ### `osina logout`
 
@@ -299,6 +300,7 @@ The server is only the one you signed in to (with a key from OSINA_TOKEN, the UR
 Signature: the build manifest (version, build fingerprint, file sha256, release time) is signed with a key built into this program. The program trusts the version and checksum only from the signed manifest; a mismatch gives exit code 1, nothing is downloaded or replaced. It does not install a build of the same version released no later than its own (a rollback).  
 A key is built in, but the server sent no signature: refused with exit code 3 update-signature-missing, no bypass (only a reinstall). --allow-unsigned works only if no key is built into the program (a build without the signing secret): then it installs with a warning.  
 The honest limit: the signature catches a replaced server for an already installed program; the first install (curl … | sh) trusts the server. Changing the signing key needs a reinstall.  
+After replacing itself it refreshes the agent skill where one is already installed (Claude Code SKILL.md, the Codex AGENTS.md section), so its text matches the new version; it never adds a new one. A refresh failure is only a warning.  
 
 ```sh
 osina update
@@ -2311,6 +2313,7 @@ With --repo, binds a repository (owner/name): this project edit field raises the
 When the repository is bound but GitHub did not let the system in (no access, e.g. auth-failed), the output says what to ask the person for (next: the project settings link and the GitHub key rights; osina help project github set).  
 With --onboarding, also starts the onboarding conversation (a task in onboarding mode, as the web does when a person creates a project): the system asks about the project and fills in the passport. It is a work action. When onboarding is turned off on the server, the program refuses before creating the project (exit code 3 onboarding-disabled).  
 What next: onboarding, where the system gets to know the project. In the browser it is the project page; from the terminal: osina project passport view, osina project launch set, osina project acceptance view.  
+Key levels for the whole onboarding: the GitHub key and acceptance rules need settings; the passport “All correct” and “The project works” need decisions. If the person asked you to do all of it, ask once: osina login --level settings+decisions.  
 The project response is not pinned.  
 
 ```sh
@@ -3752,7 +3755,7 @@ All `error.code` values (476) are the same for the server and the program: Latin
 | `pr-changed` | 15 | stable | the PR has changed since it was read | Read again: osina task attention <task> and osina pr view <task> |
 | `project-changed` | 15 | stable | the project has changed since it was read | Read again: osina project view <project> |
 | `rate-limited` | 5 | stable | too many requests | Retry in a minute |
-| `scope-insufficient` | 11 | stable | this key lacks a right the action needs (error.details.missing) | Ask the person for a key of level error.details.requiredLevel and sign in again with it (osina login --level work, or decisions, or settings — the level named in error.details.requiredLevel); the person presses “Allow” (decisions and settings levels need their password). Or the person does it in the browser |
+| `scope-insufficient` | 11 | stable | this key lacks a right the action needs (error.details.missing) | Ask the person for a key of level error.details.requiredLevel and sign in again with it (osina login --level work, or decisions, or settings — the level named in error.details.requiredLevel); the person picks the level and presses “Allow”. Or the person does it in the browser |
 | `secret-as-argument` | 2 | stable | a secret was passed as an argument; pass it only as a file or via stdin | Pass the secret as a file: --from-file <file> (or --from-file - < file) |
 | `secret-in-text` | 3 | stable | the text looks like a password | Remove the secret from the text; if it is surely not a password, repeat with --not-a-secret (a human decision, decisions key) |
 | `server-draining` | 5 | stable | the server is restarting | Retry in a few seconds |

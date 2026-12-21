@@ -134,7 +134,7 @@ export const assertLevel = (t: Target, action: string, body: unknown): void => {
   } catch (e) {
     if (!(e instanceof CliError) || t.attention === null) throw e
     throw e.with({
-      next: `Ask the person to do it in the browser (${t.attention.webUrl}) or let you sign in with a key of level ${String(e.details?.requiredLevel ?? "decisions")}: osina login --level decisions (they confirm with their password)`,
+      next: `Ask the person to do it in the browser (${t.attention.webUrl}) or let you sign in with a key of level ${String(e.details?.requiredLevel ?? "decisions")}: osina login --level decisions (the person picks the level and presses “Allow”)`,
       details: { ...e.details, webUrl: t.attention.webUrl },
     })
   }

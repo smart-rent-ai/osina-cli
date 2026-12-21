@@ -29,6 +29,7 @@ import {
 import {
   assertTokenServer,
   fingerprintOf,
+  findStoredToken,
   findToken,
   normalizeServer,
   readConfig,
@@ -47,8 +48,8 @@ import {
 } from "./config.js"
 import { CliError, EXIT, usageError } from "./errors.js"
 import { GUIDE_TEXT } from "./guide.js"
-import { skillInstall } from "./skill.js"
-import { beginLogin, defaultKeyName, exchangeCode, LOGIN_LEVELS, LOGIN_NOT_PENDING, LOGIN_EXPIRED, LOGIN_TTL_MS, hasDisplay, isFinalLoginError, loginInteractive, newPkce, authorizeUrl, normalizeAuthCode, RESUME_WAIT_MS, waitForAllow, waitingForPerson, waitingText } from "./login-code.js"
+import { installedTargets, skillInstall, type SkillTarget } from "./skill.js"
+import { beginLogin, defaultKeyName, exchangeCode, LOGIN_LEVELS, LOGIN_NOT_PENDING, LOGIN_EXPIRED, LOGIN_TTL_MS, hasDisplay, isFinalLoginError, loginInteractive, newPkce, normalizeAuthCode, shortAuthorizeUrl, RESUME_WAIT_MS, waitForAllow, waitingForPerson, waitingText } from "./login-code.js"
 import { FOREIGN_MARK, foreignInline, PROJECT_PREFIX_RE, READ_COMMANDS, resolveProjectRef } from "./read-commands.js"
 import { GATE_COMMANDS } from "./gate-commands.js"
 import { PROJECT_COMMANDS } from "./project-commands.js"
@@ -180,28 +181,75 @@ const whoami: Command = {
 const savedLine = (ctx: Ctx, store: TokenStore, where: string): string =>
   store === "file" ? `Key saved to ${tokenFilePath(ctx.io)} (readable only by you).` : `Key saved to ${where}.`
 
+/**
+ * ПРЕЖНИЙ КЛЮЧ ПРИ НОВОМ ВХОДЕ (живой прогон 18.12). Новый вход кладёт ключ
+ * поверх сохранённого, а прежний оставался действующим на сервере: за один
+ * онбординг у агента копилось три «сироты» на полгода, и человек гасил их
+ * руками. Теперь прежний ключ этого же места хранения и этого же сервера
+ * отзывается — так же, как `osina logout`. Ключ из `OSINA_TOKEN` и ключ
+ * другого сервера не трогаются; `--keep-previous` оставляет прежний ключ.
+ */
+const previousStoredKey = async (ctx: Ctx, server: string, token: string, store: TokenStore): Promise<string | null> => {
+  // Только то место хранения, куда ляжет новый ключ: ключ из другого места
+  // остался бы там отозванным и заслонял бы новый (ревью 18.12).
+  const stored = await findStoredToken(ctx.io, store).catch(() => null)
+  if (stored === null || stored.token === token) return null
+  // Тот же ключ в OSINA_TOKEN — им продолжат пользоваться: не гасить.
+  if (stored.token === ctx.io.env.OSINA_TOKEN?.trim()) return null
+  try {
+    assertTokenServer(stored, server, ctx.config)
+  } catch {
+    return null
+  }
+  ctx.out.addSecret(stored.token)
+  return stored.token
+}
+
+/** Отозвать прежний ключ на сервере; `false` — не вышло (человеку — отозвать в браузере). */
+const revokeKey = async (client: HttpClient, token: string): Promise<boolean> => {
+  try {
+    const res = await client.raw({ method: LOGOUT_REQUEST.method, path: LOGOUT_REQUEST.path, body: {}, token })
+    return res.status >= 200 && res.status < 300 && parseLogout(res.body)?.revoked === true
+  } catch {
+    return false
+  }
+}
+
 /** Сохранить принятый ключ и сказать, кто вошёл: общий конец `--with-token` и входа через браузер. */
 const finishLogin = async (ctx: Ctx, client: HttpClient, token: string, store: TokenStore, byBrowser: boolean): Promise<void> => {
   const who = await fetchWhoami(client, token)
+  // Прежний ключ ищется ДО записи нового: запись его затрёт. Отзывается ПОСЛЕ:
+  // сбой посередине не должен оставить человека без ключа.
+  // Только вход через браузер: готовый ключ (--with-token) часто ещё живёт в CI
+  // или на другой машине, его прежний ключ человек гасит сам.
+  const previous = !byBrowser || flagBool(ctx.values, "keep-previous") ? null : await previousStoredKey(ctx, client.server, token, store)
   // Сначала сервер ключа, потом сам ключ: без записи о сервере сохранённый ключ никуда не уйдёт.
   await rememberKey(ctx, ctx.config, token, who, client.server)
   const where = await saveToken(ctx.io, token, store)
+  const replaced = previous === null ? null : { keyPrefix: tokenPrefix(previous), revoked: await revokeKey(client, previous) }
+  const replacedLine =
+    replaced === null
+      ? []
+      : replaced.revoked
+        ? [`Previous key ${replaced.keyPrefix} revoked: a new sign-in replaces it.`]
+        : []
+  if (replaced !== null && !replaced.revoked) ctx.out.warn(`the previous key ${replaced.keyPrefix} was not revoked on the server: revoke it in the browser, Settings → Access keys`)
   const envToken = ctx.io.env.OSINA_TOKEN
   if (envToken !== undefined && envToken.trim() !== "" && envToken.trim() !== token) {
     ctx.out.warn("the OSINA_TOKEN variable is set and overrides the saved key; remove it so this one is used")
   }
   if (ctx.out.json) {
-    ctx.out.jsonOk({ user: who.user, key: who.key, server: client.server, stored: store, ...(byBrowser ? { via: "browser" } : {}) }, false, ["key.name"])
+    ctx.out.jsonOk({ user: who.user, key: who.key, server: client.server, stored: store, ...(byBrowser ? { via: "browser" } : {}), ...(replaced === null ? {} : { previousKey: replaced }) }, false, ["key.name"])
     return
   }
   if (byBrowser) {
-    ctx.out.data(`Signed in.\n${whoamiText(who, client.server, token)}\n${savedLine(ctx, store, where)}`)
+    ctx.out.data([`Signed in.`, whoamiText(who, client.server, token), savedLine(ctx, store, where), ...replacedLine].join("\n"))
     return
   }
   const level = who.key === null ? "the server did not report the level" : `level ${levelLabel(who.key.level)}`
   const until = formatDate(who.key?.expiresAt ?? null)
   const name = who.key?.name === null || who.key?.name === undefined ? [] : [keyNameLine(who.key.name)]
-  ctx.out.data([`Key accepted: ${who.user.email}, ${level}${until === null ? "" : `, until ${until}`}.`, ...name, savedLine(ctx, store, where)].join("\n"))
+  ctx.out.data([`Key accepted: ${who.user.email}, ${level}${until === null ? "" : `, until ${until}`}.`, ...name, savedLine(ctx, store, where), ...replacedLine].join("\n"))
 }
 
 const login: Command = {
@@ -218,6 +266,7 @@ const login: Command = {
     { name: "wait", type: "string", value: "<duration>", help: "How long to wait for “Allow” in the browser: 90s, 5m (default and maximum 10m)" },
     { name: "with-token", type: "boolean", help: "Read a ready key from stdin" },
     { name: "store", type: "string", value: "<keychain|file>", help: "Where to store the key: the macOS Keychain (default on macOS) or a 0600 file in the config folder (default elsewhere)" },
+    { name: "keep-previous", type: "boolean", help: "Do not revoke the key this sign-in replaces (by default a browser sign-in revokes the previous saved key for this server, as osina logout does; --with-token never revokes)" },
   ],
   maxPositionals: 1,
   details: () =>
@@ -240,11 +289,11 @@ const login: Command = {
       "  After signing in, tell the person which account the key belongs to (data.user.email); if it is not theirs, run osina logout and start again.",
       "  Without a terminal, plain osina login behaves like --no-wait.",
       "  With --json, stdout holds only the JSON object; the instruction for the person is in error.details.instruction.",
-      "  The key level is work by default. Ask for --level decisions (or settings, settings+decisions) only when the person explicitly asked: they confirm it with their password.",
+      "  The key level is work by default. Ask for --level decisions (or settings, settings+decisions) only when the person explicitly asked: they pick the level on the page and press “Allow”.",
       "  The program registers the start of the sign-in on the server first, so the page shows the person when and from which address it began.",
       "",
       "Levels: read — view only; work — drive tasks; settings — plus project settings and connections, no gate decisions; decisions — plus human decisions at gates, no settings; settings+decisions — both. Ask for the lowest level the job needs.",
-      "The link lives 10 minutes; the key is handed over once. The settings and decisions levels are confirmed with the person's password.",
+      "The link lives 10 minutes; the key is handed over once. No password is asked at any level: the person is already signed in to the app.",
       "Exit codes: 12 login-waiting — the person has not pressed “Allow” yet; 3 login-denied — the person pressed “Decline” (do not repeat); 3 login-code-invalid — the code is mistyped; 3 login-code-other-sign-in — the code is from another sign-in; 4 login-expired — start again; 13 cli-off — terminal sign-in is turned off on the server.",
       "",
       "A key issued in the browser (Settings → Access keys), for CI and servers:",
@@ -285,6 +334,8 @@ const login: Command = {
       throw usageError("--resume finishes the started sign-in: its level and name are already chosen", "login")
     }
     if (codeFlag !== undefined && !resume) throw usageError("--code goes with --resume: osina login --resume --code <code>", "login")
+    // Ключ сохраняет --resume, поэтому и решение «не гасить прежний» — его (ревью 18.12).
+    if (noWait && flagBool(ctx.values, "keep-previous")) throw usageError("--keep-previous goes with the call that saves the key: osina login --resume --keep-previous", "login")
     if (forFlag !== undefined && (!resume || codeFlag !== undefined)) throw usageError("--for goes with --resume (without --code): osina login --resume --for 2m", "login")
     const resumeWaitMs = forFlag === undefined ? RESUME_WAIT_MS : forFlag.trim() === "0" ? 0 : Math.min(parseDuration(forFlag), LOGIN_TTL_MS)
     const level = LOGIN_LEVELS.find((l) => l === (levelFlag ?? "work"))
@@ -366,7 +417,7 @@ const login: Command = {
         const p = newPkce()
         ctx.out.addSecret(p.verifier)
         await beginLogin(client, p, req, "paste")
-        const url = authorizeUrl(client.server, { ...p, port: null, name, level })
+        const url = shortAuthorizeUrl(client.server, p.challenge)
         const pending = { server: client.server, verifier: p.verifier, state: p.state, url, level, name, expiresAt: new Date(Date.now() + LOGIN_TTL_MS).toISOString() }
         await writePendingLogin(ctx.io, pending)
         if (!ctx.out.json) ctx.io.writeErr(waitingText(url))
@@ -814,6 +865,22 @@ const replaceSelf = async (target: string, bytes: Uint8Array): Promise<boolean> 
   return true
 }
 
+/**
+ * Обновить уже стоящие скиллы osina НОВОЙ программой (20.12): текст скилла
+ * собирает программа, а запущенная копия — ещё старая. Скиллов нет —
+ * ничего не зовём. Сбой — только предупреждение: программа уже обновлена.
+ */
+const refreshSkills = async (ctx: Ctx, target: string): Promise<{ readonly targets: readonly SkillTarget[]; readonly ok: boolean } | null> => {
+  const targets = installedTargets(ctx.io)
+  if (targets.length === 0) return null
+  const r = await ctx.io.exec(process.execPath, [target, "skill", "install", "--refresh"])
+  if (r.code !== 0) {
+    const why = r.stderr.trim().split("\n")[0] ?? ""
+    ctx.out.warn(`the agent skill was not refreshed${why === "" ? "" : ` (${why})`}; to refresh it: osina skill install`)
+  }
+  return { targets, ok: r.code === 0 }
+}
+
 const errorCodeOf = (e: unknown): string | null => (typeof e === "object" && e !== null && "code" in e && typeof e.code === "string" ? e.code : null)
 
 const update: Command = {
@@ -833,6 +900,7 @@ const update: Command = {
       "Signature: the build manifest (version, build fingerprint, file sha256, release time) is signed with a key built into this program. The program trusts the version and checksum only from the signed manifest; a mismatch gives exit code 1, nothing is downloaded or replaced. It does not install a build of the same version released no later than its own (a rollback).",
       "A key is built in, but the server sent no signature: refused with exit code 3 update-signature-missing, no bypass (only a reinstall). --allow-unsigned works only if no key is built into the program (a build without the signing secret): then it installs with a warning.",
       "The honest limit: the signature catches a replaced server for an already installed program; the first install (curl … | sh) trusts the server. Changing the signing key needs a reinstall.",
+      "After replacing itself it refreshes the agent skill where one is already installed (Claude Code SKILL.md, the Codex AGENTS.md section), so its text matches the new version; it never adds a new one. A refresh failure is only a warning.",
     ].join("\n"),
   examples: ["osina update", "osina update --json"],
   run: async (ctx) => {
@@ -921,8 +989,13 @@ const update: Command = {
     // Сумма файла сверяется с ПОДПИСАННЫМ манифестом.
     const bytes = await downloadProgram(ctx, client.server, sv.sha256)
     if (!(await replaceSelf(target, bytes))) throw notReplaceable(`no write permission for the folder ${dirname(target)}`)
-    if (ctx.out.json) ctx.out.jsonOk({ current: sv.latest, previous: CLI_VERSION, latest: sv.latest, build: sv.build, previousBuild: myBuild, newBuild, upToDate: true, updated: true, path: target, install: null }, false)
-    else ctx.out.data(newBuild ? `Updated: ${CLI_VERSION}, new build ${sv.build ?? ""} (was ${myBuild ?? "—"}): ${target}.` : `Updated: ${CLI_VERSION} → ${sv.latest} (${target}).`)
+    const skills = await refreshSkills(ctx, target)
+    if (ctx.out.json) ctx.out.jsonOk({ current: sv.latest, previous: CLI_VERSION, latest: sv.latest, build: sv.build, previousBuild: myBuild, newBuild, upToDate: true, updated: true, path: target, install: null, skills }, false)
+    else {
+      const done = newBuild ? `Updated: ${CLI_VERSION}, new build ${sv.build ?? ""} (was ${myBuild ?? "—"}): ${target}.` : `Updated: ${CLI_VERSION} → ${sv.latest} (${target}).`
+      const label = (t: SkillTarget): string => (t === "claude" ? "Claude Code" : "Codex")
+      ctx.out.data(skills?.ok === true ? `${done}\nThe agent skill is refreshed for: ${skills.targets.map(label).join(", ")}.` : done)
+    }
     return EXIT.ok
   },
 }

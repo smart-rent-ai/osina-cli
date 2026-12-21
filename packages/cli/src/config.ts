@@ -313,6 +313,16 @@ export const findToken = async (io: Io): Promise<FoundToken | null> => {
   return null
 }
 
+/** Сохранённый ключ в данном месте хранения, без `OSINA_TOKEN`: его заменяет новый вход. */
+export const findStoredToken = async (io: Io, store: TokenStore): Promise<FoundToken | null> => {
+  if (store === "keychain") {
+    const kc = await keychainRead(io)
+    return kc === null ? null : { token: kc, source: "keychain" }
+  }
+  const file = await fileRead(io)
+  return file === null ? null : { token: file, source: "file" }
+}
+
 export const requireToken = async (io: Io): Promise<FoundToken> => {
   const found = await findToken(io)
   if (found !== null) return found

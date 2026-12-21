@@ -78,6 +78,11 @@ ${CONCEPTS_TEXT}
                  NO settings. Use them only on the person's instruction;
      settings+decisions — both (deleting a whole project needs both).
    Ask for the lowest level the job needs (osina login --level <level>).
+   A new sign-in replaces the current key (the program revokes the previous
+   one), so ask for a level that keeps the rights you still need. Setting up
+   a new project the person asked you to do end to end needs both settings
+   (GitHub key, acceptance rules) and decisions (passport “All correct”,
+   “The project works”): ask once for settings+decisions.
    Link the folder to a project so you do not have to pass --project every time:
    osina link <project>
    Is the server alive (no key needed):
@@ -436,7 +441,7 @@ ${CONCEPTS_TEXT}
      key level you asked for.
      The level is work by default; ask for a higher one (--level decisions,
      settings or settings+decisions) only when the person asked you to: they
-     confirm it with their password. The page shows the person when and from
+     pick the level on the page and press “Allow”. The page shows the person when and from
      which address the sign-in started.
      osina login --resume
        waits until the person presses “Allow” (up to 5 minutes; --for 2m to

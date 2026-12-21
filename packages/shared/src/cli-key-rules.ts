@@ -22,6 +22,7 @@
  * Чистые функции без сети и базы: их проверяет `cli-scope-matrix.test.ts`.
  */
 import {
+  CLI_LEVEL_RIGHTS,
   CLI_LEVELS,
   CLI_SURFACE,
   cliLevelCovers,
@@ -488,7 +489,7 @@ export const cliDecide = (input: {
       status: 403,
       code: pipeline ? "pipeline-needs-decisions" : "scope-insufficient",
       message: `${row.name} (${cliTitleEn(row)}) needs a ${CLI_LEVEL_WORD[needed]} key; this key's level is ${CLI_LEVEL_WORD[input.scope]}, it lacks ${missing.join(" and ")}${why}`,
-      next: cliNextForMissing(missing),
+      next: cliNextForMissing(missing, input.scope),
       needed,
       missing,
       ...(raise === null ? {} : { raise }),
@@ -499,17 +500,26 @@ export const cliDecide = (input: {
 
 /**
  * Что делать, когда ключу не хватает прав. Решения — только человек: в
- * браузере или ключом «decisions», выпущенным с паролем; настройки — ключом
- * «settings» (тоже с паролем); работа — ключом «work».
+ * браузере или ключом «decisions»; настройки — ключом «settings»; работа —
+ * ключом «work». Ключ любого уровня человек выдаёт кнопкой «Разрешить», без
+ * пароля (20.12): уровень он выбирает сам на странице.
  */
-export const cliNextForMissing = (missing: readonly CliRight[]): string =>
-  missing.includes("decisions")
-    ? missing.includes("settings")
-      ? "Ask the person to do it in the browser, or to let you sign in with both rights: osina login --level settings+decisions (they confirm with their password)"
-      : "This is the person's decision: ask them to do it in the browser, or to let you sign in with a decisions key: osina login --level decisions (they confirm with their password)"
-    : missing.includes("settings")
-      ? "Ask the person to do it in the browser, or to let you sign in with a settings key: osina login --level settings (they confirm with their password)"
-      : `A ${missing.includes("work") ? "work" : "read"} key is needed: osina login --level ${missing.includes("work") ? "work" : "read"} (the person presses “Allow”)`
+export const cliNextForMissing = (missing: readonly CliRight[], have: CliLevel | null = null): string => {
+  // Новый вход заменяет текущий ключ, поэтому просить надо уровень, который
+  // сохранит и уже имеющиеся права «settings»/«decisions». Иначе агент ходит по
+  // кругу: settings → decisions (настройки потеряны) → settings+decisions — на
+  // живом онбординге 18.12 так вышло четыре «Разрешить» вместо двух.
+  const kept = have === null ? [] : CLI_LEVEL_RIGHTS[have].filter((r) => (r === "settings" || r === "decisions") && !missing.includes(r))
+  const want = [...missing, ...kept]
+  const keepNote = kept.length === 0 ? "" : ` — this level keeps the ${kept.join(" and ")} right your current key has (a new sign-in replaces the current key)`
+  return want.includes("decisions")
+    ? want.includes("settings")
+      ? `Ask the person to do it in the browser, or to let you sign in with both rights: osina login --level settings+decisions (the person picks the level and presses “Allow”)${keepNote}`
+      : `This is the person's decision: ask them to do it in the browser, or to let you sign in with a decisions key: osina login --level decisions (the person picks the level and presses “Allow”)${keepNote}`
+    : want.includes("settings")
+      ? `Ask the person to do it in the browser, or to let you sign in with a settings key: osina login --level settings (the person picks the level and presses “Allow”)${keepNote}`
+      : `A ${want.includes("work") ? "work" : "read"} key is needed: osina login --level ${want.includes("work") ? "work" : "read"} (the person presses “Allow”)`
+}
 
 // ── Вид ответа у закреплённых действий ───────────────────────────────────
 

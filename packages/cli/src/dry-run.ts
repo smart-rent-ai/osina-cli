@@ -58,7 +58,7 @@ export const genericDryRun = (c: Command, values: FlagValues, keyLevel: CliLevel
     ...(rows.some((x) => isSecretWrite(x.row)) ? ["the secret only as a file: --from-file <file> or --from-file - (stdin)"] : []),
     ...(level !== "read" ? [`a ${level} key`] : []),
     ...(keyLevel !== null && keyEnough === false
-      ? [`this key's level is ${keyLevel} (as of the last sign-in or whoami): the real run refuses with exit code 11 scope-insufficient. ${cliNextForMissing(cliMissingRights(keyLevel, level))}`]
+      ? [`this key's level is ${keyLevel} (as of the last sign-in or whoami): the real run refuses with exit code 11 scope-insufficient. ${cliNextForMissing(cliMissingRights(keyLevel, level), keyLevel)}`]
       : []),
   ]
   return {

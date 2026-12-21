@@ -114,7 +114,7 @@ export const checkLevel = (action: string, row: CliKeyRoute, body: unknown, curr
     code: "scope-insufficient",
     exit: EXIT.level,
     message: `${action} (${cliTitleEn(row)}): ${why}; it needs a ${LEVEL_LABEL[required]} key, this key's level is ${LEVEL_LABEL[current]}`,
-    next: cliNextForMissing(missing),
+    next: cliNextForMissing(missing, current),
     details: { requiredLevel: required, keyLevel: current, missing, action },
   })
 }

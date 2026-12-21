@@ -376,7 +376,7 @@ const scopeWords = (
     required === null
       ? `${what}: this key lacks a right the action needs${missing.length === 0 ? "" : ` (${missing.join(" and ")})`}`
       : `${what} needs a ${CLI_LEVEL_WORD[required]} key; this key's level is ${have === null ? "unknown" : CLI_LEVEL_WORD[have]}${missing.length === 0 ? "" : `, it lacks the ${missing.join(" and ")} right`}`
-  const next = missing.length > 0 ? cliNextForMissing(missing) : required === null ? "Ask the person to do it in the browser or to issue a key with the needed level" : `Ask the person to do it in the browser or to issue a ${CLI_LEVEL_WORD[required]} key`
+  const next = missing.length > 0 ? cliNextForMissing(missing, have) : required === null ? "Ask the person to do it in the browser or to issue a key with the needed level" : `Ask the person to do it in the browser or to issue a ${CLI_LEVEL_WORD[required]} key`
   return { message, next }
 }
 

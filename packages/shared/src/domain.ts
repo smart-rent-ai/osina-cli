@@ -2359,6 +2359,12 @@ export const SubagentSummary = Schema.Struct({
   defaultModel: Schema.String,
   /** Уровень усилия, заданный этим человеком; `null` — не задан. */
   effort: Schema.NullOr(SubagentEffort),
+  /** Модель OpenAI, закреплённая за ролью для задач на OpenAI; `null` — «того
+   * же уровня, что выбор Claude». Необязательное: старый сервер не отдаёт. */
+  openaiModel: Schema.optional(Schema.NullOr(Schema.String)),
+  /** Во что роль OpenAI-задачи переводится по уровню сейчас (с учётом замен
+   * стенда) — подпись пункта «того же уровня». Необязательное: старый сервер. */
+  openaiDefaultModel: Schema.optional(Schema.String),
 })
 export type SubagentSummary = typeof SubagentSummary.Type
 
@@ -2378,6 +2384,17 @@ export const ModelCatalogEntry = Schema.Struct({
 })
 export type ModelCatalogEntry = typeof ModelCatalogEntry.Type
 
+/** Уровень модели: сильная, обычная, быстрая. */
+export const ModelTier = Schema.Literal("strong", "normal", "fast")
+export type ModelTier = typeof ModelTier.Type
+
+/** Модель OpenAI, которую можно закрепить за ролью, с уровнем. */
+export const OpenaiModelEntry = Schema.Struct({
+  id: Schema.String,
+  tier: ModelTier,
+})
+export type OpenaiModelEntry = typeof OpenaiModelEntry.Type
+
 /** Response of GET /api/subagents. `models` is the server's canonical list of
  * selectable model ids (what PATCH validates against), so the panel's dropdown
  * stays in sync with the backend instead of deriving options client-side. */
@@ -2387,6 +2404,9 @@ export const SubagentsResponse = Schema.Struct({
   /** Справочник в порядке показа (от сильной к быстрой, прежнее поколение в
    * конце). Модели вне справочника есть только в `models`. */
   catalog: Schema.Array(ModelCatalogEntry),
+  /** Модели OpenAI для выбора у роли (справочник и замены стенда), от сильной
+   * к быстрой. Необязательное: старый сервер его не отдаёт. */
+  openaiCatalog: Schema.optional(Schema.Array(OpenaiModelEntry)),
 })
 export type SubagentsResponse = typeof SubagentsResponse.Type
 
@@ -2397,6 +2417,8 @@ export type SubagentsResponse = typeof SubagentsResponse.Type
 export const UpdateSubagentInput = Schema.Struct({
   model: Schema.optional(Schema.NullOr(Schema.String)),
   effort: Schema.optional(Schema.NullOr(SubagentEffort)),
+  /** Модель OpenAI для задач на OpenAI; `null` — снова «того же уровня». */
+  openaiModel: Schema.optional(Schema.NullOr(Schema.String)),
 })
 export type UpdateSubagentInput = typeof UpdateSubagentInput.Type
 

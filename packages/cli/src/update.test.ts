@@ -1,7 +1,7 @@
 /** `osina update` на поддельном сервере: новая версия, та же, неверная сумма, нет права записи (раздача — срез С9). */
 import { cliReleaseManifestText } from "@self/shared"
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
-import { chmod, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
@@ -74,6 +74,32 @@ describe("osina update", () => {
     distServer("99.0.0", sha(NEW_PROGRAM))
     const r = await osina(["update", "--json"], io())
     expect(JSON.parse(r.out.trim())).toMatchObject({ ok: true, data: { updated: true, previous: CLI_VERSION, current: "99.0.0" } })
+  })
+
+  it("после замены обновляет уже стоящий скилл НОВОЙ программой (--refresh); скилла нет — не зовёт; сбой — только предупреждение", async () => {
+    distServer("99.0.0", sha(NEW_PROGRAM))
+    const home = await mkdtemp(join(tmpdir(), "osina-update-home-"))
+    // Скилла нет — новую программу ради него не запускаем.
+    const plain = { ...io(), homeDir: home }
+    expect((await osina(["update"], plain)).code).toBe(EXIT.ok)
+    expect(plain.execCalls).toEqual([])
+
+    await writeFile(self, "#!/usr/bin/env node\n// старая\n", { mode: 0o755 })
+    await mkdir(join(home, ".claude", "skills", "osina"), { recursive: true })
+    await writeFile(join(home, ".claude", "skills", "osina", "SKILL.md"), "старый скилл\n")
+    const ok = { ...fakeIo({ env: { OSINA_CONFIG_DIR: dir, OSINA_URL: server.url }, selfFile: self, selfBuild: "aaaaaaaaaaaaaaaa", releaseKey: RELEASE_KEY, selfReleased: SELF_RELEASED, exec: () => ({ code: 0, stdout: "", stderr: "" }) }), homeDir: home }
+    const r = await osina(["update"], ok)
+    expect(r.code).toBe(EXIT.ok)
+    expect(ok.execCalls).toEqual([{ cmd: process.execPath, args: [self, "skill", "install", "--refresh"], input: undefined }])
+    expect(r.out).toContain("The agent skill is refreshed for: Claude Code.")
+
+    await writeFile(self, "#!/usr/bin/env node\n// старая\n", { mode: 0o755 })
+    const bad = { ...fakeIo({ env: { OSINA_CONFIG_DIR: dir, OSINA_URL: server.url }, selfFile: self, selfBuild: "aaaaaaaaaaaaaaaa", releaseKey: RELEASE_KEY, selfReleased: SELF_RELEASED, exec: () => ({ code: 2, stdout: "", stderr: "osina: unknown flag --refresh\n" }) }), homeDir: home }
+    const f = await osina(["update", "--json"], bad)
+    expect(f.code).toBe(EXIT.ok)
+    expect(JSON.parse(f.out.trim())).toMatchObject({ ok: true, data: { updated: true, skills: { targets: ["claude"], ok: false } } })
+    expect(f.err).toContain("the agent skill was not refreshed (osina: unknown flag --refresh); to refresh it: osina skill install")
+    expect(await readFile(self, "utf8")).toBe(NEW_PROGRAM)
   })
 
   it("та же версия — «уже последняя», файл не скачивается и не трогается", async () => {

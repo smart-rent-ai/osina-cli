@@ -53,7 +53,8 @@ export const LOGIN_TTL_MS = 10 * 60_000
 
 /**
  * Уровни входа (решение заказчика 09.12): `read`, `work`, `settings`,
- * `decisions` и `settings+decisions`. Последние три человек подтверждает паролем.
+ * `decisions` и `settings+decisions`. Пароль не спрашивается ни для какого (20.12):
+ * человек выбирает уровень переключателем на странице «Разрешить».
  */
 export type LoginLevel = CliLevel
 export const LOGIN_LEVELS: readonly LoginLevel[] = CLI_LEVELS
@@ -84,6 +85,17 @@ export const authorizeUrl = (server: string, p: { readonly state: string; readon
   url.searchParams.set("level", p.level)
   return url.href
 }
+
+/**
+ * Короткая ссылка на «Разрешить» для входа без порта (агент, «покажи код»):
+ * только отпечаток секрета, `<сервер>/cli/authorize/<отпечаток>` — около 80 знаков.
+ * Имя и уровень страница берёт из записи о начале входа (`beginLogin`), а метка
+ * `state` без порта не нужна. Полная ссылка (≈190 знаков) не помещалась в строку
+ * терминала: агент печатал её в две строки с отступом, человек копировал разорванную,
+ * и страница отвечала «ссылка повреждена» (живой прогон 18.12).
+ */
+export const shortAuthorizeUrl = (server: string, challenge: string): string =>
+  new URL(`${AUTHORIZE_PAGE}/${encodeURIComponent(challenge)}`, server.endsWith("/") ? server : `${server}/`).href
 
 /** Итог для человека в браузере после обратного вызова. */
 const resultUrl = (server: string, result: "ok" | "denied" | "error"): string => {
@@ -426,7 +438,7 @@ const waitForCallback = async (ctx: Ctx, client: HttpClient, p: Pkce, req: Login
  */
 const pasteFlow = async (ctx: Ctx, client: HttpClient, p: Pkce, req: LoginRequest): Promise<string> => {
   await beginLogin(client, p, req, "paste")
-  const url = authorizeUrl(client.server, { ...p, port: null, name: req.name, level: req.level })
+  const url = shortAuthorizeUrl(client.server, p.challenge)
   ctx.io.writeErr(
     ctx.out.redact(
       [

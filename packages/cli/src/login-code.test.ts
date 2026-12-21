@@ -26,6 +26,8 @@ let waitAnswers: { status: number; body: unknown }[] = []
 /** Задержка ответов: обмена кода и ожидания по секрету (гонка двух путей). */
 let codeDelayMs = 0
 let waitDelayMs = 0
+/** Ответ на отзыв ключа (`osina logout` и замена прежнего ключа при входе). */
+let logoutStatus = 200
 /** Ответ «оборвать соединение» в очереди ожидания. */
 const DROP = { status: 0, body: null }
 
@@ -36,6 +38,7 @@ beforeEach(async () => {
   waitAnswers = []
   codeDelayMs = 0
   waitDelayMs = 0
+  logoutStatus = 200
   server = await startServer((req, res) => {
     if (req.url === "/api/cli-login/begin") return json(res, beginAnswer.status, beginAnswer.body)
     if (req.url === "/api/cli-login/exchange" && !isCodeExchange(req)) {
@@ -48,6 +51,7 @@ beforeEach(async () => {
       return void setTimeout(() => json(res, answer.status, answer.body), codeDelayMs)
     }
     if (req.url.startsWith("/api/cli/v1/whoami")) return json(res, 200, WHOAMI_BODY)
+    if (req.url.startsWith("/api/cli/v1/logout")) return json(res, logoutStatus, logoutStatus === 200 ? { revoked: true, keyId: "k_1" } : { error: "boom" })
     return json(res, 404, { error: "not found" })
   })
 })
@@ -69,6 +73,8 @@ const exchanges = (): Recorded[] => server.requests.filter((r) => r.url === "/ap
 const waits = (): Recorded[] => server.requests.filter((r) => r.url === "/api/cli-login/exchange" && !isCodeExchange(r))
 const beginsSent = (): Recorded[] => server.requests.filter((r) => r.url === "/api/cli-login/begin")
 const challenge = (verifier: string): string => createHash("sha256").update(verifier).digest("base64url")
+/** Отпечаток из короткой ссылки `/cli/authorize/<отпечаток>`. */
+const linkChallenge = (url: URL): string => decodeURIComponent(url.pathname.split("/").at(-1) ?? "")
 
 /**
  * Браузер, который «открывает» ссылку: идёт на обратный вызов программы, как
@@ -198,9 +204,9 @@ describe("без браузера: программа ждёт «Разреши�
     expect(r.err).not.toMatch(/[?&]port=/)
     expect(exchanges()).toHaveLength(0)
     expect(waits()).toHaveLength(3)
-    const page = new URL(/(http:\/\/\S+\/cli\/authorize\?\S+)/.exec(r.err)?.[1] ?? "")
+    const page = new URL(/(http:\/\/\S+\/cli\/authorize\/\S+)/.exec(r.err)?.[1] ?? "")
     const body = JSON.parse(waits()[0]?.body ?? "{}") as { codeVerifier: string }
-    expect(challenge(body.codeVerifier)).toBe(page.searchParams.get("code_challenge"))
+    expect(challenge(body.codeVerifier)).toBe(linkChallenge(page))
     expect(r.out).toContain("Signed in.")
     for (const text of [r.out, r.err]) expect(text).not.toContain(body.codeVerifier)
   })
@@ -240,7 +246,7 @@ describe("без браузера: программа ждёт «Разреши�
     const r = await osina(["login", "--store", "file"], fio)
     expect(r.code).toBe(EXIT.ok)
     expect(r.err).toContain("Could not open the browser")
-    expect(r.err).toContain(`${server.url}/cli/authorize?`)
+    expect(r.err).toContain(`${server.url}/cli/authorize/`)
     expect(r.err).not.toMatch(/[?&]port=/)
     expect(fio.prompts).toEqual(["Waiting for “Allow”… (or paste the code the page shows and press Enter): "])
     expect(JSON.parse(exchanges()[0]?.body ?? "{}")).toMatchObject({ code: CODE })
@@ -281,8 +287,12 @@ describe("агент без терминала: --no-wait → «Разрешит
     expect(out.ok).toBe(false)
     expect(out.error.code).toBe("login-waiting")
     const url = new URL(out.error.details.url)
-    expect(url.origin + url.pathname).toBe(`${server.url}/cli/authorize`)
-    expect(url.searchParams.has("port")).toBe(false)
+    // Короткая ссылка: один отпечаток в пути, без метки, порта, имени и уровня —
+    // помещается в строку терминала (живой прогон 18.12: длинная рвалась при копировании).
+    expect(url.origin + url.pathname).toBe(`${server.url}/cli/authorize/${linkChallenge(url)}`)
+    expect(linkChallenge(url)).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    expect(url.search).toBe("")
+    expect(out.error.details.url.length - server.url.length).toBeLessThanOrEqual(60)
     expect(out.error.details.mode).toBe("allow")
     expect(out.error.details.resume).toBe("osina login --resume")
     expect(out.error.details.instruction).toContain("Do not open the link yourself")
@@ -299,7 +309,7 @@ describe("агент без терминала: --no-wait → «Разрешит
     expect(r.err).not.toContain(pending.verifier)
     // На сервер ушла только запись о начале входа — с отпечатком из ссылки.
     expect(server.requests.map((q) => q.url)).toEqual(["/api/cli-login/begin"])
-    expect(JSON.parse(beginsSent()[0]?.body ?? "{}")).toMatchObject({ codeChallenge: url.searchParams.get("code_challenge"), mode: "paste" })
+    expect(JSON.parse(beginsSent()[0]?.body ?? "{}")).toMatchObject({ codeChallenge: linkChallenge(url), mode: "paste" })
   })
 
   it("без --json инструкция человеку — в stderr: «не открывайте сами»", async () => {
@@ -328,13 +338,55 @@ describe("агент без терминала: --no-wait → «Разрешит
     const done = await osina(["login", "--resume", "--code", CODE, "--store", "file"], io())
     expect(done.code).toBe(EXIT.ok)
     const body = JSON.parse(exchanges()[0]?.body ?? "{}") as { codeVerifier: string }
-    expect(challenge(body.codeVerifier)).toBe(url.searchParams.get("code_challenge"))
+    expect(challenge(body.codeVerifier)).toBe(linkChallenge(url))
     await expect(stat(join(dir, "login-pending.json"))).rejects.toThrow()
     expect(done.out).toContain("Signed in.")
     const again = await osina(["login", "--resume", "--code", CODE, "--json"], io())
     expect(again.code).toBe(EXIT.refused)
     expect(parseJsonLine(again.out)).toMatchObject({ error: { code: "login-not-pending", next: "You are already signed in: osina whoami" } })
     expect(exchanges()).toHaveLength(1)
+  })
+
+  describe("новый вход заменяет прежний ключ (живой прогон 18.12: за онбординг копилось три «сироты»)", () => {
+    const NEXT = "osk_NextTokenYYYYYYYYYYYYYYYYYYYYYY"
+    const logouts = () => server.requests.filter((q) => q.url === "/api/cli/v1/logout")
+    const signIn = async (token: string, resumeArgs: readonly string[] = []) => {
+      await start()
+      waitAnswers = [{ status: 200, body: { status: "ready", token } }]
+      return osina(["login", "--resume", "--store", "file", ...resumeArgs], io())
+    }
+
+    it("прежний ключ этого сервера отзывается — как logout; новый лежит в файле; сам ключ не печатается", async () => {
+      expect((await signIn(TOKEN)).code).toBe(EXIT.ok)
+      expect(logouts()).toHaveLength(0)
+      const r = await signIn(NEXT)
+      expect(r.code).toBe(EXIT.ok)
+      expect(logouts().map((q) => q.headers.authorization)).toEqual([`Bearer ${TOKEN}`])
+      expect(r.out).toContain(`Previous key ${TOKEN.slice(0, 6)}… revoked: a new sign-in replaces it.`)
+      expect((await readFile(join(dir, "token"), "utf8")).trim()).toBe(NEXT)
+      for (const text of [r.out, r.err]) expect(text).not.toContain(TOKEN)
+    })
+
+    it("--keep-previous — у --resume; с --no-wait — код 2 с подсказкой", async () => {
+      await signIn(TOKEN)
+      const bad = await osina(["login", "--store", "file", "--no-wait", "--keep-previous"], io())
+      expect(bad.code).toBe(EXIT.usage)
+      expect(bad.err).toContain("osina login --resume --keep-previous")
+      expect((await signIn(NEXT, ["--keep-previous"])).code).toBe(EXIT.ok)
+      expect(logouts()).toHaveLength(0)
+    })
+
+    it("тот же ключ в OSINA_TOKEN не отзывается; сервер не отозвал — предупреждение, вход состоялся", async () => {
+      await signIn(TOKEN)
+      await start()
+      waitAnswers = [{ status: 200, body: { status: "ready", token: NEXT } }]
+      expect((await osina(["login", "--resume", "--store", "file"], io({ env: { OSINA_TOKEN: TOKEN } }))).code).toBe(EXIT.ok)
+      expect(logouts()).toHaveLength(0)
+      logoutStatus = 500
+      const r = await signIn(TOKEN)
+      expect(r.code).toBe(EXIT.ok)
+      expect(r.err).toContain(`the previous key ${NEXT.slice(0, 6)}… was not revoked on the server`)
+    })
   })
 
   it("--resume без кода ждёт «Разрешить» по секрету из файла: ключ сохранён, файл удалён, кода не было", async () => {
@@ -353,7 +405,7 @@ describe("агент без терминала: --no-wait → «Разрешит
     for (const w of waits()) {
       const body = JSON.parse(w.body) as Record<string, unknown>
       expect(Object.keys(body)).toEqual(["codeVerifier"])
-      expect(challenge(String(body.codeVerifier))).toBe(url.searchParams.get("code_challenge"))
+      expect(challenge(String(body.codeVerifier))).toBe(linkChallenge(url))
       expect(w.headers.authorization).toBeUndefined()
     }
     await expect(stat(join(dir, "login-pending.json"))).rejects.toThrow()
@@ -493,9 +545,9 @@ describe("агент без терминала: --no-wait → «Разрешит
     expect(defaultKeyName({ CODEX_SANDBOX: "seatbelt" }, "mac")).toBe("Codex on mac")
     expect(defaultKeyName({}, "mac")).toBe("mac")
     expect(detectAgent({})).toBeNull()
-    const r = await start(["--no-wait", "--json"], { CLAUDECODE: "1" })
-    const url = new URL((parseJsonLine(r.out) as { error: { details: { url: string } } }).error.details.url)
-    expect(url.searchParams.get("name")).toMatch(/^Claude Code on /)
+    await start(["--no-wait", "--json"], { CLAUDECODE: "1" })
+    // Имя уходит в запись о начале входа; страница короткой ссылки берёт его оттуда.
+    expect(JSON.parse(beginsSent().at(-1)?.body ?? "{}")).toMatchObject({ name: expect.stringMatching(/^Claude Code on /) })
   })
 })
 
